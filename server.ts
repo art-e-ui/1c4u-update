@@ -680,7 +680,6 @@ async function startServer() {
           const userData = userDoc.data();
           userId = userDoc.id;
           role = userData?.role || "";
-          systemUpgradedReset = userData?.system_upgraded_reset === true || userData?.system_upgraded_reset === "true";
           
           if (portal === "admin") {
             if (["owner", "admin", "staff"].includes(role)) {
@@ -693,38 +692,58 @@ async function startServer() {
           }
         }
 
-        // 2. Extra check for admin portal: SLA tables
-        if (portal === "admin" && !exists) {
+        // 2. Extra check for admin portal: SLA tables (checked always to retrieve systemUpgradedReset status)
+        if (portal === "admin") {
           // Check sla_staff
           const staffSnap = await adminDb.collection("sla_staff").where("email", "==", normalizedEmail).get();
           if (!staffSnap.empty) {
             exists = true;
             const staffData = staffSnap.docs[0].data();
             userId = staffSnap.docs[0].id;
-            systemUpgradedReset = staffData?.system_upgraded_reset === true;
+            if (staffData?.system_upgraded_reset === true || staffData?.system_upgraded_reset === "true") {
+              systemUpgradedReset = true;
+            }
           }
 
-          if (!exists) {
-            // Check sla_admins
-            const adminsSnap = await adminDb.collection("sla_admins").where("email", "==", normalizedEmail).get();
-            if (!adminsSnap.empty) {
-              exists = true;
-              const adminData = adminsSnap.docs[0].data();
-              userId = adminsSnap.docs[0].id;
-              systemUpgradedReset = adminData?.system_upgraded_reset === true;
+          // Check sla_admins
+          const adminsSnap = await adminDb.collection("sla_admins").where("email", "==", normalizedEmail).get();
+          if (!adminsSnap.empty) {
+            exists = true;
+            const adminData = adminsSnap.docs[0].data();
+            userId = adminsSnap.docs[0].id;
+            if (adminData?.system_upgraded_reset === true || adminData?.system_upgraded_reset === "true") {
+              systemUpgradedReset = true;
             }
           }
         }
 
-        // 3. Extra check for reseller portal: reseller_profiles
-        if (portal === "reseller" && !exists) {
+        // 3. Extra check for reseller portal: reseller_profiles (checked always to retrieve systemUpgradedReset status)
+        if (portal === "reseller") {
           const resellerSnap = await adminDb.collection("reseller_profiles").where("email", "==", normalizedEmail).get();
           if (!resellerSnap.empty) {
             exists = true;
             const resellerData = resellerSnap.docs[0].data();
             userId = resellerSnap.docs[0].id;
-            systemUpgradedReset = resellerData?.system_upgraded_reset === true;
+            if (resellerData?.system_upgraded_reset === true || resellerData?.system_upgraded_reset === "true") {
+              systemUpgradedReset = true;
+            }
             role = "reseller";
+          }
+        }
+
+        // 4. Supabase Auth metadata check (ultimate source of truth)
+        if (exists && userId && supabaseAdmin && supabaseAdmin.auth && supabaseAdmin.auth.admin) {
+          try {
+            const { data: { user }, error: authError } = await supabaseAdmin.auth.admin.getUserById(userId);
+            if (!authError && user) {
+              const authReset = user.user_metadata?.system_upgraded_reset === true || user.user_metadata?.system_upgraded_reset === "true";
+              if (authReset) {
+                systemUpgradedReset = true;
+                console.log(`[CHECK_UPGRADE] Found system_upgraded_reset=true in Supabase Auth user metadata for email ${normalizedEmail}`);
+              }
+            }
+          } catch (authErr) {
+            console.warn(`[CHECK_UPGRADE] Failed to fetch auth user metadata for ID ${userId}:`, authErr);
           }
         }
       }
@@ -745,7 +764,8 @@ async function startServer() {
               app_metadata: { role: targetRole },
               user_metadata: { 
                 role: targetRole,
-                legacy_id: userId // Essential for bridging Firestore data
+                legacy_id: userId, // Essential for bridging Firestore data
+                system_upgraded_reset: systemUpgradedReset
               }
             });
             
@@ -864,6 +884,50 @@ async function startServer() {
             } catch (e) {
               // Ignore errors for non-existent IDs in specific collections
             }
+          }
+        }
+
+        // 3. Update Supabase Auth user metadata
+        let resolvedUserId = userId;
+        if (!resolvedUserId && normalizedEmail) {
+          try {
+            const userSnap = await adminDb.collection("users").where("email", "==", normalizedEmail).get();
+            if (!userSnap.empty) {
+              resolvedUserId = userSnap.docs[0].id;
+            }
+          } catch (e) {
+            console.warn(`[MARK_UPGRADED] Failed to resolve userId from email:`, e);
+          }
+        }
+
+        if (resolvedUserId && supabaseAdmin && supabaseAdmin.auth && supabaseAdmin.auth.admin) {
+          try {
+            const { data: { user }, error: getErr } = await supabaseAdmin.auth.admin.getUserById(resolvedUserId);
+            if (!getErr && user) {
+              const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(resolvedUserId, {
+                user_metadata: {
+                  ...user.user_metadata,
+                  system_upgraded_reset: true
+                }
+              });
+              if (updateErr) {
+                console.error(`[MARK_UPGRADED] Failed to update user metadata for ID ${resolvedUserId}:`, updateErr.message);
+              } else {
+                console.log(`[MARK_UPGRADED] Successfully updated user metadata for ID ${resolvedUserId}`);
+              }
+            } else {
+              // Fallback: update directly if get failed but user might exist
+              const { error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(resolvedUserId, {
+                user_metadata: { system_upgraded_reset: true }
+              });
+              if (updateErr) {
+                console.error(`[MARK_UPGRADED] Fallback metadata update failed for ID ${resolvedUserId}:`, updateErr.message);
+              } else {
+                console.log(`[MARK_UPGRADED] Fallback metadata update succeeded for ID ${resolvedUserId}`);
+              }
+            }
+          } catch (metaErr) {
+            console.error(`[MARK_UPGRADED] Error updating auth user metadata:`, metaErr);
           }
         }
       }
