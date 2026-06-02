@@ -359,7 +359,8 @@ const mockAdminDb = {
           return {
             id: idVal,
             exists: true,
-            data() { return unpacked; }
+            data() { return unpacked; },
+            ref: this.doc(idVal)
           };
         });
 
