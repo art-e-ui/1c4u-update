@@ -43,7 +43,7 @@ BEGIN
         SELECT au.id AS auth_id, pu.id AS public_id, au.email 
         FROM auth.users au
         JOIN public.users pu ON LOWER(au.email) = LOWER(pu.email)
-        WHERE au.id <> pu.id
+        WHERE au.id::text <> pu.id
     ) LOOP
         BEGIN
             UPDATE public.users 
