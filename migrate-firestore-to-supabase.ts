@@ -57,8 +57,14 @@ const supabase = createClient(supabaseUrl, supabaseServiceKey);
 const TABLE_COLUMNS: Record<string, string[]> = {
   categories: ["id", "name", "description", "image", "created_at", "updated_at"],
   products: ["id", "name", "description", "price", "image", "images", "category_id", "stock", "status", "created_at", "updated_at"],
-  users: ["id", "email", "role", "created_at", "updated_at"],
-  reseller_profiles: ["id", "reseller_id", "full_name", "phone", "verified", "status", "balance", "unpicked_balance", "password_reset_requested", "has_requested_password_reset", "created_at", "updated_at"],
+  users: ["id", "email", "role", "first_name", "last_name", "phone_number", "status", "created_at", "updated_at"],
+  reseller_profiles: [
+    "id", "reseller_id", "full_name", "first_name", "last_name", "phone", "verified", "status", 
+    "balance", "unpicked_balance", "password_reset_requested", "has_requested_password_reset", 
+    "member_of_admin_id", "referred_by_staff_id", "referral_code", "total_earnings", 
+    "total_deposits", "total_withdrawals", "total_orders", "pending_balance", "usdt_address", "bank_info",
+    "created_at", "updated_at"
+  ],
   retail_shops: ["id", "shop_name", "level", "product_limit", "domain", "created_at", "updated_at"],
   sla_admins: ["id", "value", "created_at"],
   sla_staff: ["id", "value", "created_at"],
@@ -160,6 +166,10 @@ function mapFirestoreToSupabase(
       id: docId,
       email: data.email || "",
       role: data.role || "reseller",
+      first_name: data.first_name || "",
+      last_name: data.last_name || "",
+      phone_number: data.phone_number || data.phone || "",
+      status: data.status || "Active",
       created_at: data.created_at || data.createdAt || new Date().toISOString(),
       updated_at: data.updated_at || data.updatedAt || new Date().toISOString()
     };
@@ -170,6 +180,8 @@ function mapFirestoreToSupabase(
       id: docId,
       reseller_id: data.reseller_id || docId,
       full_name: fullName,
+      first_name: data.first_name || userDoc?.first_name || "",
+      last_name: data.last_name || userDoc?.last_name || "",
       phone: data.phone || (userDoc ? userDoc.phone || userDoc.phone_number : null) || "",
       verified: data.verified !== undefined ? data.verified : false,
       status: data.status || "Approved",
@@ -177,6 +189,16 @@ function mapFirestoreToSupabase(
       unpicked_balance: data.unpicked_balance !== undefined ? data.unpicked_balance : 0,
       password_reset_requested: data.password_reset_requested !== undefined ? data.password_reset_requested : false,
       has_requested_password_reset: data.has_requested_password_reset !== undefined ? data.has_requested_password_reset : false,
+      member_of_admin_id: data.member_of_admin_id || "",
+      referred_by_staff_id: data.referred_by_staff_id || "",
+      referral_code: data.referral_code || data.referral_id || "",
+      total_earnings: data.total_earnings !== undefined ? data.total_earnings : 0,
+      total_deposits: data.total_deposits !== undefined ? data.total_deposits : 0,
+      total_withdrawals: data.total_withdrawals !== undefined ? data.total_withdrawals : 0,
+      total_orders: data.total_orders !== undefined ? data.total_orders : 0,
+      pending_balance: data.pending_balance !== undefined ? data.pending_balance : 0,
+      usdt_address: data.usdt_address || "",
+      bank_info: data.bank_info || data.bankInfo || {},
       created_at: data.created_at || data.createdAt || data.registration_date || new Date().toISOString(),
       updated_at: data.updated_at || data.updatedAt || new Date().toISOString()
     };

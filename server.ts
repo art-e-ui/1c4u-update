@@ -126,8 +126,14 @@ function translateQueryField(field: string, tableName: string): string {
 const TABLE_COLUMNS: Record<string, string[]> = {
   categories: ["id", "name", "description", "image", "created_at", "updated_at"],
   products: ["id", "name", "description", "price", "image", "images", "category_id", "stock", "status", "created_at", "updated_at"],
-  users: ["id", "email", "role", "created_at", "updated_at"],
-  reseller_profiles: ["id", "reseller_id", "full_name", "phone", "verified", "status", "balance", "unpicked_balance", "password_reset_requested", "has_requested_password_reset", "created_at", "updated_at"],
+  users: ["id", "email", "role", "first_name", "last_name", "phone_number", "status", "created_at", "updated_at"],
+  reseller_profiles: [
+    "id", "reseller_id", "full_name", "first_name", "last_name", "phone", "verified", "status", 
+    "balance", "unpicked_balance", "password_reset_requested", "has_requested_password_reset", 
+    "member_of_admin_id", "referred_by_staff_id", "referral_code", "total_earnings", 
+    "total_deposits", "total_withdrawals", "total_orders", "pending_balance", "usdt_address", "bank_info",
+    "created_at", "updated_at"
+  ],
   retail_shops: ["id", "shop_name", "level", "product_limit", "domain", "created_at", "updated_at"],
   sla_admins: ["id", "value", "created_at"],
   sla_staff: ["id", "value", "created_at"],
