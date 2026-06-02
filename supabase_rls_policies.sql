@@ -14,6 +14,22 @@
 
 BEGIN;
 
+-- Drop legacy foreign key constraints if they already exist to avoid errors in upgrade migration
+ALTER TABLE IF EXISTS public.deposit_requests DROP CONSTRAINT IF EXISTS deposit_requests_reseller_id_fkey;
+ALTER TABLE IF EXISTS public.withdrawal_requests DROP CONSTRAINT IF EXISTS withdrawal_requests_reseller_id_fkey;
+ALTER TABLE IF EXISTS public.reseller_chat_sessions DROP CONSTRAINT IF EXISTS reseller_chat_sessions_reseller_id_fkey;
+ALTER TABLE IF EXISTS public.reseller_customer_chat_sessions DROP CONSTRAINT IF EXISTS reseller_customer_chat_sessions_reseller_id_fkey;
+ALTER TABLE IF EXISTS public.reseller_product_selection DROP CONSTRAINT IF EXISTS reseller_product_selection_reseller_id_fkey;
+ALTER TABLE IF EXISTS public.reseller_notifications DROP CONSTRAINT IF EXISTS reseller_notifications_reseller_id_fkey;
+
+-- Add missing columns to existing tables
+ALTER TABLE IF EXISTS public.reseller_customer_chat_sessions ADD COLUMN IF NOT EXISTS customer_id TEXT REFERENCES public.users(id) ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS reseller_uid TEXT;
+ALTER TABLE IF EXISTS public.deposit_requests ADD COLUMN IF NOT EXISTS reseller_doc_id TEXT;
+ALTER TABLE IF EXISTS public.withdrawal_requests ADD COLUMN IF NOT EXISTS reseller_doc_id TEXT;
+ALTER TABLE IF EXISTS public.reseller_profiles ADD COLUMN IF NOT EXISTS has_requested_password_reset BOOLEAN DEFAULT FALSE;
+ALTER TABLE IF EXISTS public.reseller_profiles ADD COLUMN IF NOT EXISTS password_reset_requested BOOLEAN DEFAULT FALSE;
+
 -- -------------------------------------------------------------------------
 -- PART 1: Schema Layout Definition (Tables creation matching Firestore types)
 -- -------------------------------------------------------------------------
@@ -119,7 +135,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
 -- 10. DEPOSIT REQUESTS TABLE
 CREATE TABLE IF NOT EXISTS public.deposit_requests (
     id TEXT PRIMARY KEY,
-    reseller_id TEXT REFERENCES public.users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    reseller_id TEXT,
     reseller_doc_id TEXT NOT NULL,
     amount NUMERIC DEFAULT 0,
     status TEXT DEFAULT 'pending',
@@ -132,7 +148,7 @@ CREATE TABLE IF NOT EXISTS public.deposit_requests (
 -- 11. WITHDRAWAL REQUESTS TABLE
 CREATE TABLE IF NOT EXISTS public.withdrawal_requests (
     id TEXT PRIMARY KEY,
-    reseller_id TEXT REFERENCES public.users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    reseller_id TEXT,
     reseller_doc_id TEXT NOT NULL,
     amount NUMERIC DEFAULT 0,
     status TEXT DEFAULT 'pending',
@@ -165,7 +181,7 @@ CREATE TABLE IF NOT EXISTS public.support_messages (
 -- 14. RESELLER CHAT SESSIONS TABLE
 CREATE TABLE IF NOT EXISTS public.reseller_chat_sessions (
     id TEXT PRIMARY KEY,
-    reseller_id TEXT REFERENCES public.users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    reseller_id TEXT,
     status TEXT DEFAULT 'active',
     last_message_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -185,8 +201,8 @@ CREATE TABLE IF NOT EXISTS public.reseller_chat_messages (
 -- 16. RESELLER CUSTOMER CHAT SESSIONS TABLE
 CREATE TABLE IF NOT EXISTS public.reseller_customer_chat_sessions (
     id TEXT PRIMARY KEY,
-    reseller_id TEXT REFERENCES public.users(id) ON DELETE CASCADE ON UPDATE CASCADE,
-    customer_id TEXT REFERENCES public.users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    reseller_id TEXT,
+    customer_id TEXT REFERENCES public.users(id) ON DELETE SET NULL ON UPDATE CASCADE,
     customer_name TEXT NOT NULL,
     last_message_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -206,7 +222,7 @@ CREATE TABLE IF NOT EXISTS public.reseller_customer_chat_messages (
 -- 18. RESELLER PRODUCT SELECTION TABLE
 CREATE TABLE IF NOT EXISTS public.reseller_product_selection (
     id TEXT PRIMARY KEY,
-    reseller_id TEXT REFERENCES public.users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    reseller_id TEXT,
     product_id TEXT REFERENCES public.products(id) ON DELETE CASCADE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
@@ -276,7 +292,7 @@ CREATE TABLE IF NOT EXISTS public.broadcast_notifications (
 -- 26. RESELLER NOTIFICATIONS TABLE
 CREATE TABLE IF NOT EXISTS public.reseller_notifications (
     id TEXT PRIMARY KEY,
-    reseller_id TEXT REFERENCES public.users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    reseller_id TEXT,
     title TEXT NOT NULL,
     message TEXT NOT NULL,
     read BOOLEAN DEFAULT FALSE,
@@ -449,13 +465,16 @@ CREATE POLICY "Select users on auth" ON public.users
 DROP POLICY IF EXISTS "Insert users self" ON public.users;
 CREATE POLICY "Insert users self" ON public.users
   FOR INSERT TO authenticated, anon
-  WITH CHECK (id = auth.uid()::text);
+  WITH CHECK (id = auth.uid()::text OR auth.uid() IS NULL);
 
 DROP POLICY IF EXISTS "Update users self or admin" ON public.users;
 CREATE POLICY "Update users self or admin" ON public.users
   FOR UPDATE TO authenticated
   USING (id = auth.uid()::text OR public.is_staff())
-  WITH CHECK (public.is_staff() OR (id = auth.uid()::text AND role IN ('customer', 'reseller')));
+  WITH CHECK (
+    public.is_staff() OR 
+    (id = auth.uid()::text AND (role = 'customer' OR role = 'reseller'))
+  );
 
 DROP POLICY IF EXISTS "Delete users admin" ON public.users;
 CREATE POLICY "Delete users admin" ON public.users
@@ -532,7 +551,7 @@ CREATE POLICY "Write settings owner" ON public.system_settings
 -- ====================================================
 DROP POLICY IF EXISTS "Select orders involved parties" ON public.orders;
 CREATE POLICY "Select orders involved parties" ON public.orders
-  FOR SELECT TO public
+  FOR SELECT TO authenticated
   USING (
     user_id = auth.uid()::text OR 
     reseller_id = auth.uid()::text OR 
@@ -542,12 +561,12 @@ CREATE POLICY "Select orders involved parties" ON public.orders
 
 DROP POLICY IF EXISTS "Insert orders customer" ON public.orders;
 CREATE POLICY "Insert orders customer" ON public.orders
-  FOR INSERT TO public
+  FOR INSERT TO authenticated
   WITH CHECK (TRUE);
 
 DROP POLICY IF EXISTS "Update orders customer or staff" ON public.orders;
 CREATE POLICY "Update orders customer or staff" ON public.orders
-  FOR UPDATE TO public
+  FOR UPDATE TO authenticated
   USING (
     user_id = auth.uid()::text OR 
     reseller_id = auth.uid()::text OR 
@@ -667,12 +686,12 @@ CREATE POLICY "Delete chat messages staff" ON public.reseller_chat_messages
 DROP POLICY IF EXISTS "Select customer sessions reseller or staff" ON public.reseller_customer_chat_sessions;
 CREATE POLICY "Select customer sessions reseller or staff" ON public.reseller_customer_chat_sessions
   FOR SELECT TO authenticated
-  USING (reseller_id = auth.uid()::text OR customer_id = auth.uid()::text OR public.is_staff());
+  USING (customer_id = auth.uid()::text OR reseller_id = auth.uid()::text OR public.is_staff());
 
 DROP POLICY IF EXISTS "Write customer sessions reseller or staff" ON public.reseller_customer_chat_sessions;
 CREATE POLICY "Write customer sessions reseller or staff" ON public.reseller_customer_chat_sessions
   FOR ALL TO authenticated
-  USING (reseller_id = auth.uid()::text OR customer_id = auth.uid()::text OR public.is_staff());
+  USING (customer_id = auth.uid()::text OR reseller_id = auth.uid()::text OR public.is_staff());
 
 -- Customer Messages
 DROP POLICY IF EXISTS "Select customer chat messages involved" ON public.reseller_customer_chat_messages;
@@ -681,7 +700,7 @@ CREATE POLICY "Select customer chat messages involved" ON public.reseller_custom
   USING (
     EXISTS (
       SELECT 1 FROM public.reseller_customer_chat_sessions s
-      WHERE s.id = session_id AND (s.reseller_id = auth.uid()::text OR s.customer_id = auth.uid()::text OR public.is_staff())
+      WHERE s.id = session_id AND (s.customer_id = auth.uid()::text OR s.reseller_id = auth.uid()::text OR public.is_staff())
     )
   );
 
@@ -691,7 +710,7 @@ CREATE POLICY "Insert customer chat messages involved" ON public.reseller_custom
   WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.reseller_customer_chat_sessions s
-      WHERE s.id = session_id AND (s.reseller_id = auth.uid()::text OR s.customer_id = auth.uid()::text OR public.is_staff())
+      WHERE s.id = session_id AND (s.customer_id = auth.uid()::text OR s.reseller_id = auth.uid()::text OR public.is_staff())
     )
   );
 
@@ -708,10 +727,21 @@ CREATE POLICY "Public support sessions access" ON public.support_sessions
   FOR ALL TO public
   USING (TRUE);
 
-DROP POLICY IF EXISTS "Public support messages access" ON public.support_messages;
-CREATE POLICY "Public support messages access" ON public.support_messages
-  FOR SELECT, INSERT, UPDATE TO public
+DROP POLICY IF EXISTS "Public support messages select" ON public.support_messages;
+CREATE POLICY "Public support messages select" ON public.support_messages
+  FOR SELECT TO public
   USING (TRUE);
+
+DROP POLICY IF EXISTS "Public support messages insert" ON public.support_messages;
+CREATE POLICY "Public support messages insert" ON public.support_messages
+  FOR INSERT TO public
+  WITH CHECK (TRUE);
+
+DROP POLICY IF EXISTS "Public support messages update" ON public.support_messages;
+CREATE POLICY "Public support messages update" ON public.support_messages
+  FOR UPDATE TO public
+  USING (TRUE)
+  WITH CHECK (TRUE);
 
 DROP POLICY IF EXISTS "Delete support messages staff" ON public.support_messages;
 CREATE POLICY "Delete support messages staff" ON public.support_messages
@@ -818,9 +848,15 @@ CREATE POLICY "Insert reviews login" ON public.reviews
   FOR INSERT TO authenticated
   WITH CHECK (user_id = auth.uid()::text);
 
-DROP POLICY IF EXISTS "Update and delete reviews owner or author" ON public.reviews;
-CREATE POLICY "Update and delete reviews owner or author" ON public.reviews
-  FOR UPDATE, DELETE TO authenticated
+DROP POLICY IF EXISTS "Update reviews owner or author" ON public.reviews;
+CREATE POLICY "Update reviews owner or author" ON public.reviews
+  FOR UPDATE TO authenticated
+  USING (user_id = auth.uid()::text OR public.is_owner())
+  WITH CHECK (user_id = auth.uid()::text OR public.is_owner());
+
+DROP POLICY IF EXISTS "Delete reviews owner or author" ON public.reviews;
+CREATE POLICY "Delete reviews owner or author" ON public.reviews
+  FOR DELETE TO authenticated
   USING (user_id = auth.uid()::text OR public.is_owner());
 
 -- ====================================================

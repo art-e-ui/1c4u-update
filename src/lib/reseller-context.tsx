@@ -10,7 +10,7 @@ import {
   createUserWithEmailAndPassword, 
   signOut as firebaseSignOut, 
   onAuthStateChanged 
-} from "firebase/auth";
+} from "@/lib/supabase-compat/auth";
 import { 
   doc, 
   getDoc, 

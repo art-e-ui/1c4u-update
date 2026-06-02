@@ -181,46 +181,7 @@ export function useProducts() {
   
   const derivedCategories = Array.from(derivedCategoriesMap.values());
 
-  const combined = [...mappedCategories, ...derivedCategories];
-  const categories = combined
-    .map(cat => {
-      const categoryProducts = products.filter(p => {
-        const pCat = p.category.toLowerCase();
-        const cSlug = cat.slug.toLowerCase();
-        const cName = cat.name.toLowerCase();
-        return pCat === cSlug || 
-               pCat === cName || 
-               pCat.replace(/\s+/g, '-') === cSlug ||
-               cSlug.replace(/\s+/g, '-') === pCat;
-      });
-      
-      return {
-        ...cat,
-        count: categoryProducts.length,
-        categoryProducts, // Temporarily attach to filter
-      };
-    })
-    .filter(cat => {
-      // 1. Keep only categories with at least 1 product
-      if (cat.count === 0) {
-        return false;
-      }
-
-      // 2. Must have a valid category image or a product with an image
-      const hasValidCategoryImage = cat.image && 
-        cat.image.trim() !== "" && 
-        !cat.image.includes("placeholder") && 
-        !cat.image.includes("picsum.photos");
-
-      const hasProductWithImage = cat.categoryProducts.some(p => 
-        p.image && 
-        p.image.trim() !== "" && 
-        !p.image.includes("placeholder")
-      );
-
-      return hasValidCategoryImage || hasProductWithImage;
-    })
-    .map(({ categoryProducts, ...rest }) => rest); // Remove temporary field
+  const categories = [...mappedCategories, ...derivedCategories];
 
   return {
     products,

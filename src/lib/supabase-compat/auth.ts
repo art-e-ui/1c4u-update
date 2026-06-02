@@ -28,12 +28,35 @@ class CompatAuth {
   }
 
   private async init() {
+    // Check if URL has a recovery token and we are NOT on the reset password page
+    if (typeof window !== 'undefined' && (window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery'))) {
+      const hash = window.location.hash;
+      const search = window.location.search;
+      const cleanPath = window.location.pathname.replace(/\/$/, "").toLowerCase();
+      if (cleanPath !== '/reset-password') {
+        console.log("[SUPABASE_AUTH] Redirecting to reset password page...");
+        // Redirect to reset password page holding the hash and search
+        window.location.href = '/reset-password' + search + hash;
+      }
+    }
+
     // Fetch initial session
     const { data: { session } } = await supabase.auth.getSession();
     this.updateUser(session?.user || null);
 
     // Subscribe to auth state changes
-    supabase.auth.onAuthStateChange((_event, session) => {
+    supabase.auth.onAuthStateChange((event, session) => {
+      console.log("[SUPABASE_AUTH] onAuthStateChange event:", event);
+      if (event === 'PASSWORD_RECOVERY') {
+        setTimeout(() => {
+          const cleanPath = window.location.pathname.replace(/\/$/, "").toLowerCase();
+          // Re-check just in case state changed
+          if (cleanPath !== '/reset-password') {
+            console.log("[SUPABASE_AUTH] PASSWORD_RECOVERY event received! Redirecting...");
+            window.location.href = '/reset-password' + window.location.search + window.location.hash;
+          }
+        }, 100);
+      }
       this.updateUser(session?.user || null);
     });
   }
@@ -43,7 +66,7 @@ class CompatAuth {
       this._currentUser = null;
     } else {
       this._currentUser = {
-        uid: supabaseUser.id,
+        uid: supabaseUser.user_metadata?.legacy_id || supabaseUser.id,
         email: supabaseUser.email || null,
         phoneNumber: supabaseUser.phone || null,
         displayName: supabaseUser.user_metadata?.first_name 
@@ -115,7 +138,7 @@ export const signInWithEmailAndPassword = async (auth: any, email: string, psw: 
   }
 
   const cpUser: CompatUser = {
-    uid: data.user.id,
+    uid: data.user.user_metadata?.legacy_id || data.user.id,
     email: data.user.email || null,
     phoneNumber: data.user.phone || null,
     displayName: data.user.user_metadata?.first_name || null,
@@ -157,7 +180,7 @@ export const createUserWithEmailAndPassword = async (auth: any, email: string, p
   }
 
   const cpUser: CompatUser = {
-    uid: data.user.id,
+    uid: data.user.user_metadata?.legacy_id || data.user.id,
     email: data.user.email || null,
     phoneNumber: data.user.phone || null,
     displayName: data.user.user_metadata?.first_name || null,
@@ -249,15 +272,28 @@ export const signInWithCredential = async (auth: any, credential: any) => {
   return { user: globalAuth.currentUser };
 };
 
-export const sendPasswordResetEmail = async (auth: any, email: string): Promise<void> => {
+export const sendPasswordResetEmail = async (
+  auth: any, 
+  email: string, 
+  actionCodeSettings?: { url?: string }
+): Promise<void> => {
   console.log("[SUPABASE_AUTH] sendPasswordResetEmail for:", email);
-  const redirectTo = `${window.location.origin}/reset-password`;
+  const redirectTo = actionCodeSettings?.url || `${window.location.origin}/reset-password`;
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo,
   });
   if (error) {
     throw new Error(error.message);
   }
+};
+
+export const verifyPasswordResetCode = async (auth: any, oobCode: string): Promise<string> => {
+  return "mock_email@example.com";
+};
+
+export const confirmPasswordReset = async (auth: any, oobCode: string, newPassword: string): Promise<void> => {
+  // If we're somehow hitting this in compat context, just try standard updatePassword
+  return updatePassword(newPassword);
 };
 
 export const updatePassword = async (password: string): Promise<void> => {

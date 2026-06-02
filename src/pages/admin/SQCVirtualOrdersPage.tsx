@@ -241,7 +241,7 @@ export default function SQCVirtualOrdersPage() {
       list = list.filter((o) => allowedResellerIds.has(String(o.resellerId)));
     }
     return list;
-  }, [orders, canSeeAll, resellers, allowedReferralIds, allowedStaffIds, allowedStaffDocIds, allowedAdminIds]);
+  }, [orders, canSeeAll, resellers, allowedReferralIds, allowedStaffIds, allowedStaffDocIds]);
 
   useEffect(() => { fetchProfiles(); fetchResellerSessions(); fetchOrders(); }, [fetchProfiles, fetchResellerSessions, fetchOrders]);
 
@@ -480,7 +480,7 @@ export default function SQCVirtualOrdersPage() {
       );
     }
     return enrichedList;
-  }, [resellerSessions, resellerSearch, resellers, canSeeAll, allowedReferralIds, allowedStaffIds, allowedStaffDocIds, allowedAdminIds]);
+  }, [resellerSessions, resellerSearch, resellers, canSeeAll, allowedReferralIds, allowedStaffIds, allowedStaffDocIds]);
 
   const filteredProfiles = profiles.filter(
     (p) =>

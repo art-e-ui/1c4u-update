@@ -269,7 +269,6 @@ function mapFirestoreToSupabase(
     mapped = {
       id: docId,
       reseller_id: data.reseller_id || "",
-      customer_id: data.customer_id || "",
       customer_name: data.customer_name || "Customer",
       last_message_at: data.last_message_at || data.created_at || new Date().toISOString(),
       created_at: data.created_at || new Date().toISOString()

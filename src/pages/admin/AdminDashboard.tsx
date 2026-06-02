@@ -11,7 +11,7 @@ import {
   ResponsiveContainer, Cell, PieChart, Pie
 } from "recharts";
 import { useDbProducts, useProductMutations } from "@/hooks/use-db-products";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { adminPath } from "@/lib/subdomain";
 import { db } from "@/lib/firebase";
 import { collection, addDoc, query, where, getDocs, writeBatch, doc } from "firebase/firestore";
@@ -33,6 +33,36 @@ export default function AdminDashboard() {
   const { data: dbProducts } = useDbProducts();
   const { bulkSyncProducts } = useProductMutations();
   const [isSeeding, setIsSeeding] = useState(false);
+  const [dashboardStats, setDashboardStats] = useState({
+    totalRevenue: 0,
+    subscriptions: 0,
+    salesCount: 0,
+    activeResellers: 0
+  });
+
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const resellersSnap = await getDocs(collection(db, "reseller_profiles"));
+        const ordersSnap = await getDocs(collection(db, "orders"));
+        
+        let revenue = 0;
+        ordersSnap.docs.forEach(doc => {
+          revenue += Number(doc.data().total_amount || 0);
+        });
+
+        setDashboardStats({
+          totalRevenue: revenue,
+          subscriptions: resellersSnap.size,
+          salesCount: ordersSnap.size,
+          activeResellers: resellersSnap.size
+        });
+      } catch (e) {
+        console.warn("Failed to fetch dashboard stats:", e);
+      }
+    };
+    fetchStats();
+  }, []);
 
   const handleSeedDummyProducts = async () => {
     setIsSeeding(true);
@@ -90,28 +120,28 @@ export default function AdminDashboard() {
   const stats = [
     {
       label: "Total Revenue",
-      value: "$0.00",
+      value: `$${dashboardStats.totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
       icon: DollarSign,
       trend: { value: 0, isPositive: true },
       iconBg: "bg-emerald-500/10 text-emerald-500",
     },
     {
       label: "Subscriptions",
-      value: "0",
+      value: dashboardStats.subscriptions.toString(),
       icon: Users,
       trend: { value: 0, isPositive: true },
       iconBg: "bg-blue-500/10 text-blue-500",
     },
     {
-      label: "Sales",
-      value: "0",
+      label: "Sales Count",
+      value: dashboardStats.salesCount.toString(),
       icon: ShoppingCart,
       trend: { value: 0, isPositive: true },
       iconBg: "bg-amber-500/10 text-amber-500",
     },
     {
-      label: "Active Now",
-      value: "0",
+      label: "Active Resellers",
+      value: dashboardStats.activeResellers.toString(),
       icon: Activity,
       trend: { value: 0, isPositive: true },
       iconBg: "bg-rose-500/10 text-rose-500",

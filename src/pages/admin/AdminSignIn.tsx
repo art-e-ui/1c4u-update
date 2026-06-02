@@ -4,8 +4,12 @@ import { Mail, Lock, Eye, EyeOff, AlertCircle } from "lucide-react";
 import LogoFull from "@/components/brand/LogoFull";
 import { useAdminAuth } from "@/lib/admin-auth-context-hooks";
 import { adminPath } from "@/lib/subdomain";
-import { getAuth, signInWithPopup, GoogleAuthProvider } from "firebase/auth";
-import { sendPasswordResetEmail } from "@/lib/supabase-compat/auth";
+import { 
+  getAuth, 
+  signInWithPopup, 
+  GoogleAuthProvider, 
+  sendPasswordResetEmail 
+} from "@/lib/supabase-compat/auth";
 import { auth } from "@/lib/firebase";
 import { Button } from "@/components/ui/button";
 
@@ -14,7 +18,7 @@ export default function AdminSignIn() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [upgradeMessage, setUpgradeMessage] = useState("");
+  const [upgradeMessage, setUpgradeMessage] = useState<React.ReactNode>("");
   const [submitting, setSubmitting] = useState(false);
   const { signIn, session, loading } = useAdminAuth();
   const navigate = useNavigate();
@@ -46,25 +50,54 @@ export default function AdminSignIn() {
           if (exists && !systemUpgradedReset) {
             console.log("[ADMIN_SIGNIN] Staff/Admin profile detected under legacy credential. Triggering password reset...");
             
+            // Send standard Firebase reset email
             try {
-              await sendPasswordResetEmail(auth, email);
-              console.log("[ADMIN_SIGNIN] Password reset email sent successfully");
-              
-              // Mark as upgraded so we don't prompt on future logins once they update their password
-              await fetch("/api/auth/mark-upgraded", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ userId, email, portal: "admin" })
-              });
+              let actionLink = "";
+              // Always fetch fallback link since sandbox emails are unreliable
+              try {
+                const genRes = await fetch("/api/auth/generate-reset-link", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ email, portal: "admin" })
+                });
+                if (genRes.ok) {
+                  const genData = await genRes.json();
+                  actionLink = genData.action_link;
+                }
+              } catch (err) {
+                console.warn("Failed to fetch fallback link", err);
+              }
 
-              setUpgradeMessage("Our System has been upgraded and please reset your password for enhanced security closures. We have dispatched a reference setup link to your email.");
-            } catch (err) {
-              console.error("[ADMIN_SIGNIN] Reset email error:", err);
-              setError("Failed to dispatch password reset email. Please try again or contact support.");
-            } finally {
+              try {
+                await sendPasswordResetEmail(auth, email, {
+                  url: `${window.location.origin}/reset-password?portal=admin&email=${encodeURIComponent(email)}`,
+                  handleCodeInApp: false
+                });
+                console.log("[ADMIN_SIGNIN] Password reset email sent successfully");
+              } catch (smtpErr) {
+                console.warn("[ADMIN_SIGNIN] SMTP failed", smtpErr);
+              }
+              
+              if (actionLink) {
+                setUpgradeMessage(
+                  <span>
+                    Our System has been upgraded. Please reset your password for enhanced security.{" "}
+                    <a href={actionLink} className="underline text-amber-500 hover:text-amber-400 mt-1 inline-block">
+                      Click here to reset your password now
+                    </a>
+                  </span>
+                );
+              } else {
+                setUpgradeMessage("Our System has been upgraded and please reset your password for enhanced security closures. We have dispatched a reference setup link to your email.");
+              }
               setSubmitting(false);
+              return;
+            } catch (err: unknown) {
+              console.warn("[ADMIN_SIGNIN] Reset email warning:", err);
+              setError(err instanceof Error ? err.message : "Failed to send password reset. Please try again.");
+              setSubmitting(false);
+              return;
             }
-            return;
           }
         }
       } catch (checkErr) {

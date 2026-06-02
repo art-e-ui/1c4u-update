@@ -1,7 +1,7 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { AdminAuthContext, type AdminSession } from "./admin-auth-context-hooks";
 import { auth, db } from "./firebase";
-import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut as firebaseSignOut } from "firebase/auth";
+import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut as firebaseSignOut } from "@/lib/supabase-compat/auth";
 import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from "firebase/firestore";
 import { AppLoading } from "@/components/ui/AppLoading";
 

@@ -36,6 +36,8 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   const derivedCategories = Array.from(derivedCategoriesMap.values());
 
   const combined = [...mappedCategories, ...derivedCategories];
+
+  // Map products to categories and filter
   const categories = combined
     .map(cat => {
       const categoryProducts = products.filter(p => {
@@ -63,18 +65,18 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
       // 2. Must have a valid category image or a product with an image
       const hasValidCategoryImage = cat.image && 
         cat.image.trim() !== "" && 
-        !cat.image.includes("placeholder") && 
+        !cat.image.includes("placeholder.svg") && 
         !cat.image.includes("picsum.photos");
 
       const hasProductWithImage = cat.categoryProducts.some(p => 
         p.image && 
         p.image.trim() !== "" && 
-        !p.image.includes("placeholder")
+        !p.image.includes("placeholder.svg")
       );
 
       return hasValidCategoryImage || hasProductWithImage;
     })
-    .map(({ categoryProducts, ...rest }) => rest);
+    .map(({ categoryProducts, ...rest }) => rest); // Remove temporary field
 
   return (
     <ProductsContext.Provider value={{ products, categories, isLoading: loadingP || loadingC }}>

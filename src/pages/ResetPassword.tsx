@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Lock, Eye, EyeOff, CheckCircle2, ShieldEllipsis, AlertCircle } from "lucide-react";
-import { updatePassword } from "@/lib/supabase-compat/auth";
-import { supabase } from "@/lib/supabase-compat/app";
+import { auth } from "@/lib/firebase";
+import { verifyPasswordResetCode, confirmPasswordReset } from "firebase/auth";
 import { detectPortal, resellerPath, adminPath } from "@/lib/subdomain";
 import { toast } from "sonner";
+import { updatePassword, CompatUser } from "@/lib/supabase-compat/auth";
+import { supabase } from "@/lib/supabase-compat/app";
 
 export default function ResetPassword() {
   const [password, setPassword] = useState("");
@@ -18,74 +20,276 @@ export default function ResetPassword() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [hasSession, setHasSession] = useState<boolean | null>(null);
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
   const navigate = useNavigate();
-  const portal = detectPortal();
+  const location = useLocation();
+
+  // We determine if this is Firebase oobCode or Supabase access token or PKCE token_hash
+  const searchParams = new URLSearchParams(location.search);
+  const portalParam = searchParams.get("portal");
+  const [portal, setPortal] = useState<string>(portalParam || detectPortal());
+  
+  const oobCode = searchParams.get("oobCode");
+  const tokenHash = searchParams.get("token_hash");
+  const tokenType = searchParams.get("type");
+  const authCode = searchParams.get("code");
+  const checkStateRef = React.useRef(false);
+  const emailParam = searchParams.get("email");
+
+  const clearUrlHash = React.useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, []);
 
   useEffect(() => {
-    // Check if the user is authenticated (meaning Supabase has verified the hash fragment from the email link)
-    const checkSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      console.log("[RESET_PASSWORD] Checking session status:", !!session);
-      setHasSession(!!session);
-    };
-    checkSession();
+    let sessionTimeout: NodeJS.Timeout;
 
-    // Also listen to auth changes in case tokens are processed after a brief delay
+    const initAuthCheck = async () => {
+      // Prevent double execution in strict mode or rapid re-renders
+      if (checkStateRef.current) return;
+      checkStateRef.current = true;
+      
+      try {
+        const { data: { session: existingSession } } = await supabase.auth.getSession();
+        
+        if (existingSession) {
+          console.log("[RESET_PASSWORD] Session already active.");
+          clearUrlHash();
+          if (!portalParam) {
+            const role = existingSession.user?.app_metadata?.role || existingSession.user?.user_metadata?.role;
+            if (role === "admin" || role === "owner" || role === "staff") {
+              setPortal("admin");
+            } else if (role === "reseller") {
+              setPortal("reseller");
+            }
+          }
+          setHasSession(true);
+          setIsCheckingSession(false);
+          return;
+        }
+
+        if (oobCode) {
+          // Firebase Auth flow
+          console.log("[RESET_PASSWORD] Found Firebase oobCode, verifying...");
+          try {
+            const { verifyPasswordResetCode } = await import("firebase/auth");
+            await verifyPasswordResetCode(auth, oobCode);
+            setHasSession(true);
+            setIsCheckingSession(false);
+          } catch (err) {
+            console.error("[RESET_PASSWORD] Invalid/expired oobCode:", err);
+            setHasSession(false);
+            setIsCheckingSession(false);
+          }
+        } else if (tokenHash && tokenType) {
+          // Supabase PKCE flow with token_hash
+          console.log("[RESET_PASSWORD] Found Supabase PKCE token_hash, manually verifying...");
+          const { error: otpError } = await supabase.auth.verifyOtp({ 
+            token_hash: tokenHash, 
+            type: tokenType as "recovery"
+          });
+          
+          if (!otpError) {
+            console.log("[RESET_PASSWORD] Successfully verified PKCE token_hash");
+            setHasSession(true);
+            setIsCheckingSession(false);
+          } else {
+            // It might have failed because Supabase auto-processing JUST beat us to it.
+            // Check session one more time.
+            const { data: { session: checkSession } } = await supabase.auth.getSession();
+            if (checkSession) {
+              console.log("[RESET_PASSWORD] fallback session check succeeded");
+              setHasSession(true);
+              setIsCheckingSession(false);
+            } else {
+              console.error("[RESET_PASSWORD] Invalid/expired token_hash:", otpError);
+              setHasSession(false);
+              setIsCheckingSession(false);
+            }
+          }
+        } else if (authCode) {
+          // Supabase PKCE flow with code
+          console.log("[RESET_PASSWORD] Found Supabase PKCE code, exchanging...");
+          const { error: codeErr } = await supabase.auth.exchangeCodeForSession(authCode);
+          if (!codeErr) {
+            setHasSession(true);
+            setIsCheckingSession(false);
+          } else {
+            // It might have failed because Supabase auto-processing JUST beat us to it.
+            const { data: { session: checkSession } } = await supabase.auth.getSession();
+            if (checkSession) {
+              console.log("[RESET_PASSWORD] fallback session check succeeded");
+              setHasSession(true);
+              setIsCheckingSession(false);
+            } else {
+              console.error("[RESET_PASSWORD] Invalid/expired code:", codeErr);
+              setHasSession(false);
+              setIsCheckingSession(false);
+            }
+          }
+        } else {
+          console.log("[RESET_PASSWORD] Checking Supabase session...");
+          const { data: { session } } = await supabase.auth.getSession();
+          
+          if (session) {
+            setHasSession(true);
+            setIsCheckingSession(false);
+          } else if (
+            window.location.hash.includes('type=recovery') || 
+            window.location.hash.includes('access_token=') ||
+            (tokenHash && tokenType === 'recovery')
+          ) {
+            // Wait for Supabase to process the hash or token in the background
+            console.log("[RESET_PASSWORD] Recovery credentials detected, waiting for Supabase PKCE to process...");
+            
+            // Poll for session up to 10 seconds since supabase-js does it automatically
+            let attempts = 0;
+            const pollInterval = setInterval(async () => {
+              attempts++;
+              const { data: { session: pollSession } } = await supabase.auth.getSession();
+              if (pollSession) {
+                console.log("[RESET_PASSWORD] Session found during polling!");
+                clearInterval(pollInterval);
+                if (sessionTimeout) clearTimeout(sessionTimeout);
+                setHasSession(true);
+                setIsCheckingSession(false);
+              } else if (attempts >= 15) { // 15 * 500ms = 7.5 seconds
+                clearInterval(pollInterval);
+              }
+            }, 500);
+
+            sessionTimeout = setTimeout(() => {
+                console.log("[RESET_PASSWORD] Auth processing timed out or failed.");
+                clearInterval(pollInterval);
+                setHasSession(false);
+                setIsCheckingSession(false);
+            }, 8000);
+          } else {
+            console.log("[RESET_PASSWORD] No session and no tokens found.");
+            setHasSession(false);
+            setIsCheckingSession(false);
+          }
+        }
+      } catch (err) {
+        console.error("[RESET_PASSWORD] Error checking session:", err);
+        setHasSession(false);
+        setIsCheckingSession(false);
+      }
+    };
+
+    initAuthCheck();
+    
+    // Listen to auth changes (when Supabase parses the hash, it triggers PASSWORD_RECOVERY or SIGNED_IN)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      console.log("[RESET_PASSWORD] Auth state changed:", _event, !!session);
       if (session) {
+        if (!portalParam) {
+          const role = session.user?.app_metadata?.role || session.user?.user_metadata?.role;
+          if (role === "admin" || role === "owner" || role === "staff") {
+            setPortal("admin");
+          } else if (role === "reseller") {
+            setPortal("reseller");
+          }
+        }
         setHasSession(true);
+        setIsCheckingSession(false);
+        if (sessionTimeout) clearTimeout(sessionTimeout);
+      } else if (_event === 'SIGNED_OUT') {
+        // Explicitly signed out or failed
       }
     });
-
+    
     return () => {
       subscription.unsubscribe();
+      if (sessionTimeout) clearTimeout(sessionTimeout);
     };
-  }, []);
+  }, [oobCode, tokenHash, tokenType, authCode, portalParam, clearUrlHash]);
 
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
 
-    if (!password) {
-      setError("Please enter a new password.");
-      return;
-    }
-
-    if (password.length < 6) {
+    if (!password || password.length < 6) {
       setError("Your password must be at least 6 characters long.");
       return;
     }
-
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
 
     setLoading(true);
-
     try {
-      await updatePassword(password);
+      if (oobCode) {
+        await confirmPasswordReset(auth, oobCode, password);
+      } else {
+        await updatePassword(password);
+      }
+      
+      let resolvedEmail = emailParam || "";
+      if (!resolvedEmail) {
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user?.email) resolvedEmail = user.email;
+        } catch (e) {
+          console.warn("[RESET_PASSWORD] Could not resolve email from user session:", e);
+        }
+      }
+
+      // 1. Mark user as system upgraded in database
+      if (resolvedEmail) {
+        try {
+          await fetch("/api/auth/mark-upgraded", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ 
+              email: resolvedEmail, 
+              portal 
+            })
+          });
+          console.log("[RESET_PASSWORD] Successfully marked as upgraded for:", resolvedEmail);
+        } catch (dbErr) {
+          console.warn("[RESET_PASSWORD] Failed to mark as upgraded in backend:", dbErr);
+        }
+      }
+
+      // 2. Establish Firebase Auth session so they can fetch page data
+      // Based on provided instructions, we sign in explicitly to ensure the session is fully established
+      if (resolvedEmail && password) {
+        try {
+          // Note: firebase/auth is aliased to our supabase compat layer
+          const { signInWithEmailAndPassword } = await import("firebase/auth");
+          await signInWithEmailAndPassword(auth, resolvedEmail, password);
+          console.log("[RESET_PASSWORD] Explicitly established session for:", resolvedEmail);
+        } catch (fbLoginErr) {
+          console.warn("[RESET_PASSWORD] Explicit login failed, proceeding anyway:", fbLoginErr);
+        }
+      }
+
+      // 3. Clear Supabase local storage recovery flags by signing out then in again (handled by step 2)
+      // or just sign out of recovery state session if needed.
+      // But step 2 should have overridden it.
+
       setSuccess(true);
       toast.success("Password updated successfully!");
       
-      // Determine user role to route them beautifully after reset
-      const { data: { session } } = await supabase.auth.getSession();
-      const role = session?.user?.app_metadata?.role || "";
+      // Clean up URL hash to prevent auth logic from re-detecting recovery mode
+      if (typeof window !== 'undefined' && window.history.replaceState) {
+        const cleanUrl = window.location.pathname + window.location.search.replace(/type=recovery&?|token_hash=[^&]*&?|portal=[^&]*&?|email=[^&]*&?/g, "").replace(/\?$/, "");
+        window.history.replaceState(null, "", cleanUrl);
+        // Also clear the hash explicitly
+        window.location.hash = "";
+      }
       
       setTimeout(() => {
-        if (role === "admin" || role === "owner" || role === "staff") {
-          navigate(adminPath("/admin/dashboard"));
-        } else if (role === "reseller") {
-          navigate(resellerPath("/reseller/dashboard"));
+        const hasFbUser = !!auth.currentUser;
+        if (portal === "admin") {
+          navigate(hasFbUser ? adminPath("/admin/dashboard") : adminPath("/admin/signin"));
+        } else if (portal === "reseller") {
+          navigate(hasFbUser ? resellerPath("/reseller/dashboard") : resellerPath("/reseller/login"));
         } else {
-          // Fallback based on subdomain/portal detection
-          if (portal === "admin") {
-            navigate(adminPath("/admin/dashboard"));
-          } else if (portal === "reseller") {
-            navigate(resellerPath("/reseller/dashboard"));
-          } else {
-            navigate("/");
-          }
+          navigate("/login");
         }
       }, 3000);
     } catch (err) {
@@ -120,7 +324,12 @@ export default function ResetPassword() {
           </CardHeader>
 
           <CardContent className="px-6 py-4">
-            {success ? (
+            {isCheckingSession ? (
+              <div className="flex flex-col items-center justify-center py-8 space-y-4">
+                 <div className="h-8 w-8 rounded-full border-2 border-[#00AAFF] border-t-transparent animate-spin" />
+                 <p className="text-white/60 text-sm">Validating connection...</p>
+              </div>
+            ) : success ? (
               <div className="flex flex-col items-center justify-center py-6 text-center space-y-4">
                 <div className="h-14 w-14 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
                   <CheckCircle2 className="h-8 w-8" />
@@ -152,7 +361,7 @@ export default function ResetPassword() {
                 )}
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="password font-semibold text-white/70">New Password</Label>
+                  <Label htmlFor="password" className="font-semibold text-white/70">New Password</Label>
                   <div className="relative flex items-center border border-white/10 rounded-xl px-4 py-3 bg-white/5 focus-within:ring-2 focus-within:ring-[#00AAFF]/50 transition-all">
                     <Lock className="h-4 w-4 text-white/40 shrink-0 mr-3" />
                     <Input
@@ -174,7 +383,7 @@ export default function ResetPassword() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="confirmPassword font-semibold text-white/70">Confirm Password</Label>
+                  <Label htmlFor="confirmPassword" className="font-semibold text-white/70">Confirm Password</Label>
                   <div className="relative flex items-center border border-white/10 rounded-xl px-4 py-3 bg-white/5 focus-within:ring-2 focus-within:ring-[#00AAFF]/50 transition-all">
                     <Lock className="h-4 w-4 text-white/40 shrink-0 mr-3" />
                     <Input

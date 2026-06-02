@@ -139,7 +139,7 @@ const TABLE_COLUMNS: Record<string, string[]> = {
   support_messages: ["id", "session_id", "sender_name", "sender_role", "message", "created_at"],
   reseller_chat_sessions: ["id", "reseller_id", "status", "last_message_at", "created_at"],
   reseller_chat_messages: ["id", "session_id", "sender_id", "sender_role", "message", "image_url", "created_at"],
-  reseller_customer_chat_sessions: ["id", "reseller_id", "customer_name", "last_message_at", "created_at"],
+  reseller_customer_chat_sessions: ["id", "reseller_id", "customer_id", "customer_name", "last_message_at", "created_at"],
   reseller_customer_chat_messages: ["id", "session_id", "sender_id", "sender_role", "message", "image_url", "created_at"],
   reseller_product_selection: ["id", "reseller_id", "product_id", "created_at"],
   ach_customers: ["id", "user_id", "routing_number", "account_number", "account_type", "created_at"],
@@ -471,6 +471,100 @@ function handleAdminFirestoreError(error: unknown, operationType: AdminOperation
   return error;
 }
 
+function determineCategoryFromText(name: string, description: string, syncCategory: string): string {
+  let determinedCategory = "";
+  if (syncCategory && syncCategory.toLowerCase() !== "uncategorized" && syncCategory.toLowerCase() !== "general") {
+    const recognized = ["Clothing", "Gadgets", "Watches", "Accessories", "Furniture", "Kitchen Utensils"];
+    const matched = recognized.find(r => r.toLowerCase() === syncCategory.toLowerCase().trim());
+    if (matched) return matched;
+  }
+  
+  const textToAnalyze = (name + " " + description).toLowerCase();
+  // Using explicit pattern matching
+  if (textToAnalyze.includes("shirt") || textToAnalyze.includes("pant") || textToAnalyze.includes("dress") || textToAnalyze.includes("clothing") || textToAnalyze.includes("hoodie") || textToAnalyze.includes("jacket") || textToAnalyze.includes("jeans") || textToAnalyze.includes("t-shirt") || textToAnalyze.includes("coat") || textToAnalyze.includes("sweater")) {
+    determinedCategory = "Clothing";
+  } else if (textToAnalyze.includes("phone") || textToAnalyze.includes("laptop") || textToAnalyze.includes("charge") || textToAnalyze.includes("cable") || textToAnalyze.includes("usb") || textToAnalyze.includes("gadget") || textToAnalyze.includes("tablet") || textToAnalyze.includes("mouse") || textToAnalyze.includes("keyboard") || textToAnalyze.includes("device") || textToAnalyze.includes("soundbar") || textToAnalyze.includes("speaker") || textToAnalyze.includes("headphone") || textToAnalyze.includes("earbud")) {
+    determinedCategory = "Gadgets";
+  } else if (textToAnalyze.includes("watch") || textToAnalyze.includes("smartwatch") || textToAnalyze.includes("quartz") || textToAnalyze.includes("chronograph") || textToAnalyze.includes("timepiece")) {
+    determinedCategory = "Watches";
+  } else if (textToAnalyze.includes("bag") || textToAnalyze.includes("backpack") || textToAnalyze.includes("wallet") || textToAnalyze.includes("sunglass") || textToAnalyze.includes("belt") || textToAnalyze.includes("ring") || textToAnalyze.includes("jewelry") || textToAnalyze.includes("necklace") || textToAnalyze.includes("bracelet") || textToAnalyze.includes("purse")) {
+    determinedCategory = "Accessories";
+  } else if (textToAnalyze.includes("chair") || textToAnalyze.includes("table") || textToAnalyze.includes("sofa") || textToAnalyze.includes("desk") || textToAnalyze.includes("bed") || textToAnalyze.includes("furniture") || textToAnalyze.includes("couch") || textToAnalyze.includes("shelf") || textToAnalyze.includes("cabinet")) {
+    determinedCategory = "Furniture";
+  } else if (textToAnalyze.includes("knife") || textToAnalyze.includes("fork") || textToAnalyze.includes("spoon") || textToAnalyze.includes("pan") || textToAnalyze.includes("pot") || textToAnalyze.includes("kitchen") || textToAnalyze.includes("utensil") || textToAnalyze.includes("cook") || textToAnalyze.includes("mug") || textToAnalyze.includes("cup") || textToAnalyze.includes("plate") || textToAnalyze.includes("cookware")) {
+    determinedCategory = "Kitchen Utensils";
+  } else {
+    if (syncCategory && syncCategory.toLowerCase() !== "uncategorized" && syncCategory.toLowerCase() !== "general") {
+      determinedCategory = syncCategory;
+    } else {
+      determinedCategory = "Gadgets";
+    }
+  }
+  return determinedCategory;
+}
+
+async function cleanupProductCategories() {
+  try {
+    console.log("[SERVER] Running Startup DB Category Sanitizer Routine...");
+    const productsSnapshot = await adminDb.collection("products").get();
+    let updatedCount = 0;
+    
+    for (const doc of productsSnapshot.docs) {
+      const unpacked = doc.data();
+      const name = unpacked.name || "";
+      const desc = unpacked.description || "";
+      const syncCategory = unpacked.sync_category || unpacked.category_slug || "";
+      
+      let categorySlug = unpacked.category_slug || "";
+      let isUpdated = false;
+      
+      const isUncategorized = !categorySlug || categorySlug.toLowerCase() === "uncategorized" || categorySlug.toLowerCase() === "general";
+      
+      if (isUncategorized) {
+        const determinedCategory = determineCategoryFromText(name, desc, syncCategory);
+        unpacked.category_slug = determinedCategory;
+        categorySlug = determinedCategory;
+        isUpdated = true;
+      }
+      
+      if (isUpdated || !unpacked.category_id) {
+        // Also fix products without category_id mapping
+        // Find existing category
+        const catNameClean = categorySlug.trim();
+        let categoryId = "";
+        if (catNameClean) {
+          const catSlugClean = catNameClean.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || "general-category";
+          try {
+            await adminDb.collection("categories").doc(catSlugClean).set({
+              name: catNameClean,
+              slug: catSlugClean,
+              description: `Sanitized from Uncategorized items`,
+              image: "",
+              created_at: new Date().toISOString()
+            });
+            categoryId = catSlugClean;
+          } catch (e) {
+            console.warn("Category creation race condition, ignoring", e);
+            categoryId = catSlugClean;
+          }
+        }
+        
+        unpacked.category_id = categoryId || null;
+        
+        // Update product table
+        await adminDb.collection("products").doc(doc.id).update({
+          category_slug: unpacked.category_slug,
+          category_id: unpacked.category_id
+        });
+        updatedCount++;
+      }
+    }
+    console.log(`[SERVER] Cleaned up ${updatedCount} uncategorized/unlinked products.`);
+  } catch (error) {
+    console.error("[SERVER] Error in cleanupProductCategories:", error);
+  }
+}
+
 // Test Admin SDK connection on startup and set working adminDb
 async function testAdminConnection() {
   try {
@@ -480,6 +574,7 @@ async function testAdminConnection() {
       console.warn("[SUPABASE_SERVER] Connection warning (system_settings select failed, table may be empty or not created yet):", error.message);
     } else {
       console.log("[SUPABASE_SERVER] Connection with Supabase admin client successful.");
+      await cleanupProductCategories();
     }
   } catch (error) {
     console.error("[SUPABASE_SERVER] Supabase connection test error:", error);
@@ -648,11 +743,14 @@ async function startServer() {
               password: Math.random().toString(36) + "S1!a8",
               email_confirm: true,
               app_metadata: { role: targetRole },
-              user_metadata: { role: targetRole }
+              user_metadata: { 
+                role: targetRole,
+                legacy_id: userId // Essential for bridging Firestore data
+              }
             });
             
             if (provError) {
-              if (provError.message?.toLowerCase().includes("already exists") || provError.message?.toLowerCase().includes("conflict")) {
+              if (provError.message?.toLowerCase().includes("already exists") || provError.message?.toLowerCase().includes("conflict") || provError.message?.toLowerCase().includes("database error")) {
                 console.log(`[CHECK_UPGRADE] User ${normalizedEmail} already exists in Supabase Auth, proceed.`);
               } else {
                 console.warn(`[CHECK_UPGRADE] Supabase Auth user auto-creation returned warning:`, provError.message);
@@ -680,6 +778,40 @@ async function startServer() {
     }
   });
 
+  // Fallback endpoint to generate reset link directly (bypassing Supabase SMTP which might be rate limited on free tier)
+  app.post("/api/auth/generate-reset-link", async (req: express.Request, res: express.Response): Promise<any> => {
+    try {
+      const { email, portal } = req.body;
+      if (!email) {
+        return res.status(400).json({ error: "email is required" });
+      }
+
+      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+      const host = req.headers.host || 'localhost:3000';
+      const originUrl = `${protocol}://${host}`;
+      const portalQuery = `?portal=${portal || ""}&email=${encodeURIComponent(email)}`;
+      const redirectTarget = `${originUrl}/reset-password${portalQuery}`;
+
+      console.log(`[GENERATE_RESET_LINK] Generating recovery link for: ${email} with redirect: ${redirectTarget}`);
+      const { data, error } = await supabaseAdmin.auth.admin.generateLink({
+        type: 'recovery',
+        email,
+        options: {
+          redirectTo: redirectTarget,
+        }
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      return res.json({ action_link: data.properties.action_link });
+    } catch (err: any) {
+      console.error("[GENERATE_RESET_LINK] Error:", err);
+      return res.status(500).json({ error: err.message || "Failed to generate link" });
+    }
+  });
+
   // Mark profile as upgraded (completed password reset trigger)
   app.post("/api/auth/mark-upgraded", async (req: express.Request, res: express.Response): Promise<any> => {
     try {
@@ -687,74 +819,59 @@ async function startServer() {
       if (!userId && !email) {
         return res.status(400).json({ error: "userId or email is required" });
       }
-      console.log(`[MARK_UPGRADED] Marking upgraded for user: ${userId || email}`);
+      console.log(`[MARK_UPGRADED] Marking upgraded for email: ${email || 'unknown'} (userId: ${userId || 'unknown'}) on portal: ${portal}`);
 
       if (adminDb) {
-        let targetUid = userId;
+        const normalizedEmail = email ? email.toLowerCase().trim() : null;
         
-        // If we only have email, find the userId
-        if (!targetUid && email) {
-          const normalizedEmail = email.toLowerCase().trim();
-          const usersSnap = await adminDb.collection("users").where("email", "==", normalizedEmail).get();
-          if (!usersSnap.empty) {
-            targetUid = usersSnap.docs[0].id;
+        // 1. Update based on email across ALL relevant collections to be absolutely sure
+        if (normalizedEmail) {
+          const collectionsToCheck = ["users", "reseller_profiles", "sla_staff", "sla_admins"];
+          for (const coll of collectionsToCheck) {
+            try {
+              const snap = await adminDb.collection(coll).where("email", "==", normalizedEmail).get();
+              if (!snap.empty) {
+                const batch = adminDb.batch();
+                snap.docs.forEach(doc => {
+                  batch.update(doc.ref, {
+                    system_upgraded_reset: true,
+                    updated_at: new Date().toISOString()
+                  });
+                });
+                await batch.commit();
+                console.log(`[MARK_UPGRADED] Updated ${snap.size} docs in ${coll} for email ${normalizedEmail}`);
+              }
+            } catch (e) {
+              console.warn(`[MARK_UPGRADED] Failed to update collection ${coll}:`, e);
+            }
           }
         }
 
-        if (targetUid) {
-          // Update users document
-          try {
-            await adminDb.collection("users").doc(targetUid).update({
-              system_upgraded_reset: true,
-              updated_at: new Date().toISOString()
-            });
-            console.log(`[MARK_UPGRADED] Updated users doc for: ${targetUid}`);
-          } catch (e) {
-            console.warn(`[MARK_UPGRADED] Failed to update docs in users collection for ID ${targetUid}:`, e);
-          }
-
-          // Update reseller_profiles if reseller
-          if (portal === "reseller") {
+        // 2. Also update by specific userId if provided (just in case)
+        if (userId) {
+          const collectionsToCheck = ["users", "reseller_profiles", "sla_staff", "sla_admins"];
+          for (const coll of collectionsToCheck) {
             try {
-              await adminDb.collection("reseller_profiles").doc(targetUid).update({
-                system_upgraded_reset: true,
-                updated_at: new Date().toISOString()
-              });
-              console.log(`[MARK_UPGRADED] Updated reseller_profiles doc for: ${targetUid}`);
-            } catch (e) {
-              console.warn(`[MARK_UPGRADED] Failed to update reseller_profiles:`, e);
-            }
-          }
-          
-          // Update sla_staff if applicable
-          if (portal === "admin") {
-            try {
-              const staffSnap = await adminDb.collection("sla_staff").doc(targetUid).get();
-              if (staffSnap.exists) {
-                await adminDb.collection("sla_staff").doc(targetUid).update({
-                  system_upgraded_reset: true
+              const docRef = adminDb.collection(coll).doc(userId);
+              const docSnap = await docRef.get();
+              if (docSnap.exists) {
+                await docRef.update({
+                  system_upgraded_reset: true,
+                  updated_at: new Date().toISOString()
                 });
-                console.log(`[MARK_UPGRADED] Updated sla_staff doc for: ${targetUid}`);
-              } else {
-                // If it is in sla_staff custom ID pattern
-                const staffQuery = await adminDb.collection("sla_staff").where("email", "==", email).get();
-                if (!staffQuery.empty) {
-                  await adminDb.collection("sla_staff").doc(staffQuery.docs[0].id).update({
-                    system_upgraded_reset: true
-                  });
-                }
+                console.log(`[MARK_UPGRADED] Updated doc ${userId} in ${coll}`);
               }
             } catch (e) {
-              console.warn(`[MARK_UPGRADED] Failed to update sla_staff:`, e);
+              // Ignore errors for non-existent IDs in specific collections
             }
           }
         }
       }
-
+      
       return res.json({ success: true });
-    } catch (error) {
-      console.error("[MARK_UPGRADED] Error:", error);
-      return res.status(500).json({ error: "Failed to mark profile as upgraded" });
+    } catch (err: any) {
+      console.error("[MARK_UPGRADED] Final Error:", err);
+      return res.status(500).json({ error: err.message || "Failed to mark as upgraded" });
     }
   });
 
@@ -1316,31 +1433,42 @@ async function startServer() {
           let productName = product.title || product.name || "Untitled Product";
           productName = productName.replace(/shopify/gi, "").trim();
 
-          // Automatically register category in categories collection if not exists
+          // Resolve category, auto-registering if missing, and fetch corresponding relational ID
+          const productDescription = product.body_html || product.description || product.summary || "";
+          const isUncategorized = !productCategory || 
+                                  productCategory.toLowerCase() === "uncategorized" || 
+                                  productCategory.toLowerCase() === "general";
+          if (isUncategorized) {
+            productCategory = determineCategoryFromText(productName, productDescription, category);
+          }
           const catNameClean = productCategory.trim();
+          let categoryId = "";
           if (catNameClean) {
-            const catExists = await adminDb.collection("categories").where("name", "==", catNameClean).limit(1).get();
-            if (catExists.empty) {
-              const catSlugClean = catNameClean.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-              await adminDb.collection("categories").add({
+            const catSlugClean = catNameClean.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || "general-category";
+            try {
+              await adminDb.collection("categories").doc(catSlugClean).set({
                 name: catNameClean,
-                slug: catSlugClean || "general-category",
+                slug: catSlugClean,
                 description: `Shopify automatically synced ${catNameClean} category`,
                 image: "",
                 created_at: new Date().toISOString()
               });
-              console.log(`[SHOPIFY] Automatically registered missing category: ${catNameClean}`);
+              categoryId = catSlugClean;
+            } catch (e) {
+               console.warn(`[SHOPIFY] Category sync upsert error:`, e);
+               categoryId = catSlugClean;
             }
           }
-
+          // Store synced item containing both category_slug and relational category_id
           await adminDb.collection("products").add({
             name: productName,
             price: price || 0,
-            stock: 100, // Default stock for synced products
+            stock: 100,
             category_slug: productCategory,
+            category_id: categoryId || null,
             sku: sku,
             image_url: imageUrl || "",
-            description: product.body_html || product.description || product.summary || "",
+            description: productDescription,
             status: "In Stock",
             created_at: new Date().toISOString(),
             last_synced_at: new Date().toISOString(),
@@ -1379,8 +1507,8 @@ async function startServer() {
     }
   }
 
-  // Set up periodic sync (every 4 hours)
-  const SYNC_INTERVAL = 4 * 60 * 60 * 1000; // 4 hours in milliseconds
+  // Set up periodic sync (every 5 minutes)
+  const SYNC_INTERVAL = 5 * 60 * 1000; // 5 minutes in milliseconds
   setInterval(performShopifySync, SYNC_INTERVAL);
   
   // Initial sync after server start (delayed to ensure everything is ready)

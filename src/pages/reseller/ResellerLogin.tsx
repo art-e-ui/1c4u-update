@@ -20,7 +20,7 @@ export default function ResellerLogin() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [upgradeMessage, setUpgradeMessage] = useState("");
+  const [upgradeMessage, setUpgradeMessage] = useState<React.ReactNode>("");
 
   const referralCode = searchParams.get('ref') || '';
 
@@ -44,24 +44,52 @@ export default function ResellerLogin() {
           console.log("[RESELLER_LOGIN] Existing reseller detected under legacy credential. Triggering password reset...");
           
           try {
-            await sendPasswordResetEmail(auth, email);
-            console.log("[RESELLER_LOGIN] Password reset email sent successfully");
+            let actionLink = "";
+            // Always fetch fallback link since sandbox emails are unreliable
+            try {
+              const genRes = await fetch("/api/auth/generate-reset-link", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email, portal: "reseller" })
+              });
+              if (genRes.ok) {
+                const genData = await genRes.json();
+                actionLink = genData.action_link;
+              }
+            } catch (err) {
+              console.warn("Failed to fetch fallback link", err);
+            }
 
-            // Mark as upgraded so we don't prompt on future logins once they update their password
-            await fetch("/api/auth/mark-upgraded", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ userId, email, portal: "reseller" })
-            });
-
-            setUpgradeMessage("Our System has been upgraded and please reset your password for enhanced security closures. We have dispatched a reference setup link to your email.");
-          } catch (err) {
-            console.error("[RESELLER_LOGIN] Reset email error:", err);
-            setError("Failed to dispatch password reset email. Please try again or contact support.");
-          } finally {
+            try {
+              await sendPasswordResetEmail(auth, email, {
+                url: `${window.location.origin}/reset-password?portal=reseller&email=${encodeURIComponent(email)}`,
+                handleCodeInApp: false
+              });
+              console.log("[RESELLER_LOGIN] Password reset email sent successfully");
+            } catch (smtpErr) {
+              console.warn("[RESELLER_LOGIN] SMTP failed", smtpErr);
+            }
+            
+            if (actionLink) {
+              setUpgradeMessage(
+                <span>
+                  Our System has been upgraded. Please reset your password for enhanced security.{" "}
+                  <a href={actionLink} className="underline text-amber-100 hover:text-white mt-1 inline-block">
+                    Click here to reset your password now
+                  </a>
+                </span>
+              );
+            } else {
+              setUpgradeMessage("Our System has been upgraded and please reset your password for enhanced security closures. We have dispatched a reference setup link to your email.");
+            }
             setLoading(false);
+            return;
+          } catch (err: unknown) {
+            console.warn("[RESELLER_LOGIN] Reset email warning:", err);
+            setError(err instanceof Error ? err.message : "Failed to send password reset. Please try again.");
+            setLoading(false);
+            return;
           }
-          return;
         }
       }
     } catch (checkErr) {

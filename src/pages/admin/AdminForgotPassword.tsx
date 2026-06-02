@@ -15,6 +15,7 @@ export default function AdminForgotPassword() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
+  const [actionLink, setActionLink] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,6 +26,7 @@ export default function AdminForgotPassword() {
 
     setError("");
     setLoading(true);
+    setActionLink("");
 
     try {
       // 1. Trigger check-upgrade to auto-provision user in Supabase Auth if they are a legacy admin
@@ -39,7 +41,30 @@ export default function AdminForgotPassword() {
       }
 
       // 2. Call Supabase Auth reset password triggered by sendPasswordResetEmail
-      await sendPasswordResetEmail(auth, email);
+      let manualLink = "";
+      
+      // Always fetch fallback link since sandbox emails are unreliable
+      try {
+        const genRes = await fetch("/api/auth/generate-reset-link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, portal: "admin" })
+        });
+        if (genRes.ok) {
+          const genData = await genRes.json();
+          manualLink = genData.action_link;
+        }
+      } catch (err) {
+        console.warn("Failed to fetch fallback link", err);
+      }
+
+      try {
+        await sendPasswordResetEmail(auth, email, {
+          url: `${window.location.origin}/reset-password?portal=admin&email=${encodeURIComponent(email)}`
+        });
+      } catch (smtpErr) {
+        console.warn("[ADMIN_FORGOT_PASSWORD] SMTP failed", smtpErr);
+      }
       
       // 3. Mark as upgraded if legacy
       try {
@@ -52,8 +77,12 @@ export default function AdminForgotPassword() {
         console.warn("[ADMIN_FORGOT_PASSWORD] Mark upgraded skipped or failed:", markErr);
       }
 
+      if (manualLink) {
+        setActionLink(manualLink);
+      }
+      
       setSuccess(true);
-      toast.success("Security password reset email dispatched successfully!");
+      toast.success("Security password reset initialized successfully!");
     } catch (err) {
       console.error("[ADMIN_FORGOT_PASSWORD] Error:", err);
       const errorMessage = err instanceof Error ? err.message : "Failed to trigger password reset. Please double check your email or contact support.";
@@ -84,6 +113,12 @@ export default function AdminForgotPassword() {
               We have sent a secure password reset link to <span className="text-white font-medium">{email}</span>. 
               Please verify your inbox and follow the instructions to secure your account.
             </CardDescription>
+            {actionLink && (
+              <div className="p-3 mt-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200">
+                <p className="mb-2">⚠️ Sandbox Environment Fallback Link:</p>
+                <a href={actionLink} className="underline text-amber-400 hover:text-amber-300 font-mono break-all">{actionLink}</a>
+              </div>
+            )}
             <div className="pt-4">
               <Link to={adminPath("/admin/auth/sign-in")} className="inline-flex items-center gap-2 text-sm text-[#00AAFF] hover:underline transition-colors">
                 <ArrowLeft className="h-4 w-4" />
