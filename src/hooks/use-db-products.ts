@@ -439,6 +439,7 @@ export function dbProductToLegacy(p: Record<string, unknown>): Product {
     specifications: p.specifications
       ? (p.specifications as Record<string, string>)
       : undefined,
+    status: String(p.status ?? "Active"),
   };
 }
 

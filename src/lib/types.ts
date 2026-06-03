@@ -13,6 +13,7 @@ export interface Product {
   stock: number;
   sku: string;
   specifications?: Record<string, string>;
+  status?: string;
 }
 
 export interface Category {

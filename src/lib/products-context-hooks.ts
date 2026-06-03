@@ -154,7 +154,7 @@ export function useProducts() {
 
   if (ctx) return ctx;
 
-  const products = dbProducts ?? [];
+  const products = (dbProducts ?? []).filter(p => !p.status || p.status.toLowerCase() === "active");
   const mappedCategories = mapCategories((dbCategories ?? []) as Record<string, unknown>[], products);
 
   // Derive any categories that exist in products but not in dbCategories

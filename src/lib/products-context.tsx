@@ -8,7 +8,7 @@ export function ProductsProvider({ children }: { children: ReactNode }) {
   const { data: dbProducts, isLoading: loadingP } = useDbProducts();
   const { data: dbCategories, isLoading: loadingC } = useDbCategories();
 
-  const products: Product[] = dbProducts ?? [];
+  const products: Product[] = (dbProducts ?? []).filter(p => !p.status || p.status.toLowerCase() === "active");
   const mappedCategories = mapCategories((dbCategories ?? []) as Record<string, unknown>[], products);
 
   // Derive any categories that exist in products but not in dbCategories
