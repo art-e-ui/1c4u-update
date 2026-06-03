@@ -698,7 +698,7 @@ export default function SQCVirtualOrdersPage() {
                     >
                       <div className="relative">
                         <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center text-sm font-semibold text-muted-foreground">
-                          {s.reseller_name.charAt(0).toUpperCase()}
+                          {(s.reseller_name || "U").charAt(0).toUpperCase()}
                         </div>
                         {s.is_online && (
                           <Circle className="absolute -bottom-0.5 -right-0.5 h-3 w-3 fill-green-500 text-green-500" />
@@ -729,7 +729,7 @@ export default function SQCVirtualOrdersPage() {
                 {/* Cart header */}
                 <div className="px-4 py-3 border-b border-border flex items-center gap-3 bg-card">
                   <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                    {activeReseller.reseller_name.charAt(0).toUpperCase()}
+                    {(activeReseller.reseller_name || "U").charAt(0).toUpperCase()}
                   </div>
                   <div className="flex-1">
                     <p className="text-sm font-semibold text-foreground">{activeReseller.reseller_name}'s Shop</p>

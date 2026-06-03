@@ -297,7 +297,7 @@ export default function CustomerServicePage() {
               >
                 <div className="relative">
                   <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-sm font-semibold text-muted-foreground">
-                    {s.customer_name.charAt(0).toUpperCase()}
+                    {(s.customer_name || "U").charAt(0).toUpperCase()}
                   </div>
                   <Circle className={cn(
                     "absolute -bottom-0.5 -right-0.5 h-3 w-3",
@@ -329,7 +329,7 @@ export default function CustomerServicePage() {
               {/* Chat header */}
               <div className="px-4 py-3 border-b border-border flex items-center gap-3 bg-card">
                 <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                  {activeSession?.customer_name.charAt(0).toUpperCase()}
+                  {(activeSession?.customer_name || "U").charAt(0).toUpperCase()}
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-foreground">{activeSession?.customer_name}</p>

@@ -137,14 +137,13 @@ function sanitizeTimestamps(data: any): any {
 // -------------------------------------------------------------
 // 4. Mapping Logic: Firestore Objects -> Standardized Supabase Data
 // -------------------------------------------------------------
-function mapFirestoreToSupabase(
-  docId: string, 
-  rawData: any, 
-  table: string, 
-  usersMap: Map<string, any>, 
-  chatSessionsMap: Map<string, any>
-): any {
+function mapFirestoreToSupabase(docId: string, rawData: any, table: string, usersMap: Map<string, any>, chatSessionsMap: Map<string, any>, idMap: Map<string, string>): any {
+  
+  if (['users', 'reseller_profiles', 'retail_shops', 'sla_admins', 'sla_staff'].includes(table) && idMap.has(docId)) {
+    docId = idMap.get(docId);
+  }
   const data = sanitizeTimestamps({ id: docId, ...rawData });
+  
   let mapped: any = { ...data };
 
   if (table === "products") {
@@ -178,7 +177,7 @@ function mapFirestoreToSupabase(
     const fullName = data.full_name || data.reseller_name || (userDoc ? `${userDoc.first_name || ""} ${userDoc.last_name || ""}`.trim() : "Reseller");
     mapped = {
       id: docId,
-      reseller_id: data.reseller_id || docId,
+      reseller_id: idMap.get(data.reseller_id || docId) || data.reseller_id || docId,
       full_name: fullName,
       first_name: data.first_name || userDoc?.first_name || "",
       last_name: data.last_name || userDoc?.last_name || "",
@@ -215,9 +214,9 @@ function mapFirestoreToSupabase(
   } else if (table === "orders") {
     mapped = {
       id: docId,
-      user_id: data.user_id || "",
-      reseller_id: data.reseller_id || data.resellerId || "",
-      reseller_uid: data.resellerDocId || data.reseller_id || data.resellerId || "",
+      user_id: idMap.get(data.user_id) || data.user_id || "",
+      reseller_id: idMap.get(data.reseller_id || data.resellerId) || data.reseller_id || data.resellerId || "",
+      reseller_uid: idMap.get(data.resellerDocId || data.reseller_id || data.resellerId) || data.resellerDocId || data.reseller_id || data.resellerId || "",
       total_amount: data.total_amount || 0,
       status: data.status || "Pending",
       shipping_address: data.shipping_address || data.shippingAddress || "",
@@ -230,7 +229,7 @@ function mapFirestoreToSupabase(
     mapped = {
       id: docId,
       reseller_id: data.resellerId || data.reseller_id || "",
-      reseller_doc_id: data.resellerDocId || "",
+      reseller_doc_id: idMap.get(data.resellerDocId) || data.resellerDocId || "",
       amount: data.amount || 0,
       status: (data.status || "pending").toLowerCase(), // Lowercase strictly for Postgres check constraint!
       payment_method: data.payment_method || data.method || "Bank Transfer",
@@ -242,7 +241,7 @@ function mapFirestoreToSupabase(
     mapped = {
       id: docId,
       reseller_id: data.resellerId || data.reseller_id || "",
-      reseller_doc_id: data.resellerDocId || "",
+      reseller_doc_id: idMap.get(data.resellerDocId) || data.resellerDocId || "",
       amount: data.amount || 0,
       status: (data.status || "pending").toLowerCase(), // Lowercase strictly for Postgres check constraint!
       bank_name: data.bankInfo?.bankName || data.bank_name || "",
@@ -315,7 +314,7 @@ function mapFirestoreToSupabase(
   } else if (table === "ach_customers") {
     mapped = {
       id: docId,
-      user_id: data.user_id || "",
+      user_id: idMap.get(data.user_id) || data.user_id || "",
       routing_number: data.routing_number || "",
       account_number: data.account_number || "",
       account_type: data.account_type || "Checking",
@@ -385,12 +384,13 @@ async function runMigration() {
   // Step A: Load referenced tables up front for lookups
   console.log("Preloading lookup registries...");
   
-  const usersSnap = await firestoreDb.collection("users").get();
+  let usersSnap = { docs: [] }; try { usersSnap = await firestoreDb.collection("users").get(); } catch (e) { console.warn("Cannot fetch users ref", e.message); }
   const usersMap = new Map<string, any>();
   for (const doc of usersSnap.docs) {
     usersMap.set(doc.id, doc.data());
   }
   console.log(`  - Loaded ${usersMap.size} users for reference.`);
+
 
   // Step B: Sanitize and pre-register ANY Virtual Customers who own orders or chats
   console.log("\nDetecting Virtual Customers/Profiles in orders & sessions...");
@@ -430,7 +430,7 @@ async function runMigration() {
         };
       });
 
-      const { error: userErr } = await supabase.from("users").upsert(userPayloads);
+      const { error: userErr } = await supabase.from('users').upsert(userPayloads, { onConflict: 'email', ignoreDuplicates: true });
       if (userErr) {
         console.error("  ❌ Virtual users auto-registration failed:", userErr.message);
       } else {
@@ -445,12 +445,33 @@ async function runMigration() {
     console.error("  ⚠️ Error while pre-registering virtual user stubs:", err.message);
   }
 
-  const chatSessionsSnap = await firestoreDb.collection("reseller_chat_sessions").get();
+  let chatSessionsSnap = { docs: [] }; try { chatSessionsSnap = await firestoreDb.collection("reseller_chat_sessions").get(); } catch (e) { console.warn("Cannot fetch reseller_chat_sessions ref", e.message); }
   const chatSessionsMap = new Map<string, any>();
   for (const doc of chatSessionsSnap.docs) {
     chatSessionsMap.set(doc.id, doc.data());
   }
   console.log(`  - Loaded ${chatSessionsMap.size} chat sessions for reference.`);
+  
+  console.log('Fetching existing users from Supabase to resolve ID mappings...');
+  const { data: existingSupabaseUsers, error: fetchErr } = await supabase.from('users').select('id, email');
+  if (fetchErr) console.warn('Warning fetching existing users:', fetchErr);
+  
+  const idMap = new Map(); // firestoreId -> supabaseId
+  
+  for (const [docId, data] of usersMap.entries()) {
+    let email = (data.email || '').toLowerCase().trim();
+    if (!email && (docId.startsWith('vp-') || docId.startsWith('vc-'))) {
+        email = `${docId}@virtual-customer.com`;
+    }
+    if (email && existingSupabaseUsers) {
+      const match = existingSupabaseUsers.find(u => (u.email || '').toLowerCase().trim() === email);
+      if (match) {
+        idMap.set(docId, match.id);
+      }
+    }
+  }
+  console.log(`  - Mapped ${idMap.size} existing users by email.`);
+  
 
   // Step C: Extract and satisfy Categories FOREIGN KEY check before product insertion
   console.log("\nAnalyzing unique categories from products to satisfy Foreign Key constraints...");
@@ -486,6 +507,61 @@ async function runMigration() {
     console.error("  ⚠️ Skipping dynamic category generation:", err.message);
   }
 
+  // Step C-2: Register missing product stubs to satisfy reseller product selection Foreign Key constraint
+  console.log("\nDetecting missing products referenced in reseller product selections...");
+  try {
+    const productsSnap = await firestoreDb.collection("products").get();
+    const firestoreProductIds = new Set(productsSnap.docs.map(doc => doc.id));
+    
+    const selectionSnap = await firestoreDb.collection("reseller_product_selection").get();
+    const missingProductIds = new Set<string>();
+    for (const doc of selectionSnap.docs) {
+      const pId = doc.data().product_id;
+      if (pId && !firestoreProductIds.has(pId)) {
+        missingProductIds.add(pId);
+      }
+    }
+    
+    if (missingProductIds.size > 0) {
+      console.log(`  - Found ${missingProductIds.size} missing products referenced in selections.`);
+      const productPayloads = Array.from(missingProductIds).map(pId => ({
+        id: pId,
+        name: "Archived Product (Stub)",
+        description: "This product was selected by a reseller but is no longer active in the catalog.",
+        price: 0,
+        image: "",
+        images: [],
+        category_id: "Uncategorized",
+        stock: 0,
+        status: "Draft",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }));
+
+      // Add Uncategorized to categories if not already there
+      const { error: catErr } = await supabase.from("categories").upsert({
+        id: "Uncategorized",
+        name: "Uncategorized",
+        description: "Category for archived or unlinked products",
+        image: ""
+      });
+      if (catErr) {
+        console.error("  ❌ Failed to ensure 'Uncategorized' category:", catErr.message);
+      }
+
+      const { error: prodErr } = await supabase.from("products").upsert(productPayloads);
+      if (prodErr) {
+        console.error("  ❌ Failed to insert missing product stubs:", prodErr.message);
+      } else {
+        console.log(`  - Successfully registered ${productPayloads.length} product stubs in Supabase.`);
+      }
+    } else {
+      console.log("  - No missing products detected.");
+    }
+  } catch (err: any) {
+    console.error("  ⚠️ Error satisfying missing products:", err.message);
+  }
+
   // Step D: Loop through tables sequentially
   for (const table of TABLES_TO_MIGRATE) {
     console.log(`\n>>> Migrating [${table}]...`);
@@ -513,7 +589,7 @@ async function runMigration() {
       const chunk = docItems.slice(i, i + batchSize);
       
       const packedChunk = chunk.map(doc => {
-        return mapFirestoreToSupabase(doc.id, doc.data(), table, usersMap, chatSessionsMap);
+        return mapFirestoreToSupabase(doc.id, doc.data(), table, usersMap, chatSessionsMap, idMap);
       });
 
       console.log(`  Upserting batch ${i / batchSize + 1} (${packedChunk.length} records) to [${table}]...`);

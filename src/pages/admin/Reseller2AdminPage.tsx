@@ -147,7 +147,7 @@ export default function Reseller2AdminPage() {
       return {
         id: `temp-${reseller.id}`,
         reseller_id: reseller.id,
-        reseller_name: reseller.shopName || reseller.name,
+        reseller_name: reseller.shopName || reseller.name || "Unknown",
         reseller_avatar: "",
         is_online: false,
         is_pinned: false,
@@ -278,7 +278,7 @@ export default function Reseller2AdminPage() {
         } else {
           const docRef = await addDoc(collection(db, "reseller_chat_sessions"), {
             reseller_id: reseller.id,
-            reseller_name: reseller.shopName || reseller.name,
+            reseller_name: reseller.shopName || reseller.name || "Unknown",
             is_online: false,
             is_pinned: false,
             last_message_at: new Date().toISOString()
@@ -546,7 +546,7 @@ export default function Reseller2AdminPage() {
               >
                 <div className="relative flex-shrink-0">
                   <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                    {s.reseller_name.charAt(0)}
+                    {(s.reseller_name || "U").charAt(0)}
                   </div>
                   <Circle className={cn(
                     "absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5",
@@ -614,7 +614,7 @@ export default function Reseller2AdminPage() {
                   </button>
                   <div className="relative">
                     <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                      {activeSession?.reseller_name.charAt(0) ?? "R"}
+                      {(activeSession?.reseller_name || "R").charAt(0)}
                     </div>
                     <Circle className={cn(
                       "absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5",

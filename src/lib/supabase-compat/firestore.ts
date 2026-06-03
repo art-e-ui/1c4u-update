@@ -106,11 +106,13 @@ export function packMetadata(data: any, tableName: string): any {
     }
   }
 
-  if (Object.keys(extra).length > 0 && allowed.includes("description")) {
-    const desc = cleanData.description || "";
-    cleanData.description = `${desc}\n\n===METADATA===\n${JSON.stringify(extra)}`;
-  }
 
+  if (Object.keys(extra).length > 0) {
+    if (tableName === 'reseller_profiles') {
+      const existing = typeof cleanData.bank_info === 'object' && cleanData.bank_info !== null ? cleanData.bank_info : {};
+      cleanData.bank_info = { ...existing, _extra_metadata: extra };
+    }
+  }
   return cleanData;
 }
 
@@ -121,24 +123,12 @@ export function unpackMetadata(row: any, tableName: string): any {
 
   let unpacked = { ...row };
 
-  if (allowed.includes("description") && typeof unpacked.description === "string") {
-    const parts = unpacked.description.split("\n\n===METADATA===\n");
-    if (parts.length > 1) {
-      const desc = parts[0];
-      const jsonStr = parts.slice(1).join("\n\n===METADATA===\n");
-      try {
-        const extra = JSON.parse(jsonStr.trim());
-        unpacked = {
-          ...unpacked,
-          ...extra,
-          description: desc
-        };
-      } catch (e) {
-        console.warn("[METADATA] Failed to parse packed metadata", e);
-      }
-    }
-  }
 
+  if (tableName === 'reseller_profiles' && typeof unpacked.bank_info === 'object' && unpacked.bank_info !== null && unpacked.bank_info._extra_metadata) {
+    const extra = unpacked.bank_info._extra_metadata;
+    delete unpacked.bank_info._extra_metadata;
+    unpacked = { ...unpacked, ...extra };
+  }
   return unpacked;
 }
 

@@ -520,7 +520,7 @@ export default function VirtualCustomerServicesPage() {
                 >
                   <div className="relative flex-shrink-0">
                     <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                      {reseller.firstName.charAt(0)}
+                      {(reseller.firstName || "U").charAt(0)}
                     </div>
                     <Circle className={cn(
                       "absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5",
@@ -554,7 +554,7 @@ export default function VirtualCustomerServicesPage() {
               <div className="flex items-center gap-3">
                 <div className="relative">
                   <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                    {selectedReseller.firstName.charAt(0)}
+                    {(selectedReseller.firstName || "U").charAt(0)}
                   </div>
                   <Circle className={cn(
                     "absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5",

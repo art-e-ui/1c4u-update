@@ -739,7 +739,8 @@ async function startServer() {
         }
 
         // 4. Supabase Auth metadata check (ultimate source of truth)
-        if (exists && userId && supabaseAdmin && supabaseAdmin.auth && supabaseAdmin.auth.admin) {
+        const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+        if (exists && userId && supabaseAdmin && supabaseAdmin.auth && supabaseAdmin.auth.admin && isUUID) {
           try {
             const { data: { user }, error: authError } = await supabaseAdmin.auth.admin.getUserById(userId);
             if (!authError && user) {

@@ -185,7 +185,7 @@ export default function AdminAdminsPage() {
                     <td className="p-3.5">
                       <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
                         <Clock className="h-3.5 w-3.5" />
-                        {format(new Date(admin.lastLogin), "MMM d, HH:mm")}
+                        {admin.lastLogin ? format(new Date(admin.lastLogin), "MMM d, HH:mm") : "N/A"}
                       </div>
                     </td>
                     <td className="p-3.5">

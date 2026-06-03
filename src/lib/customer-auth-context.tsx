@@ -30,12 +30,16 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
 
   const fetchCustomerProfile = async (userId: string, email: string) => {
     try {
-      const userDoc = await getDoc(doc(db, 'users', userId));
+      let userDoc = await getDoc(doc(db, 'users', userId));
 
       if (!userDoc.exists()) {
-        console.error("Customer profile fetch failed: Document not found");
-        setUser(null);
-        return;
+        console.warn("Customer profile not found. Auto-creating customer record.");
+        await setDoc(doc(db, 'users', userId), { role: 'customer', email, created_at: new Date().toISOString() });
+        userDoc = await getDoc(doc(db, 'users', userId));
+        if (!userDoc.exists()) {
+           setUser(null);
+           return;
+        }
       }
       
       const userData = { ...userDoc.data() };

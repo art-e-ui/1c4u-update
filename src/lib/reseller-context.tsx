@@ -190,14 +190,14 @@ export function ResellerProvider({ children }: { children: React.ReactNode }) {
         throw new Error(JSON.stringify({ error: error instanceof Error ? error.message : String(error), operationType: 'get', path: 'users' }));
       }
       
+      let userData;
       if (!userDoc.exists()) {
-        console.warn(`[RESELLER_CONTEXT] 'users' document NOT FOUND for UID: ${userId}`);
-        setReseller(null);
-        setLoading(false);
-        return;
+        console.warn(`[RESELLER_CONTEXT] 'users' document NOT FOUND for UID: ${userId}. Auto-creating.`);
+        userData = { role: 'reseller', email: email, created_at: new Date().toISOString() };
+        await setDoc(doc(db, 'users', userId), userData);
+      } else {
+        userData = userDoc.data();
       }
-      
-      const userData = userDoc.data();
       console.log(`[RESELLER_CONTEXT] User data found. Role: ${userData.role}`);
       if (!['reseller', 'customer', 'owner', 'admin'].includes(userData.role)) {
         console.warn(`[RESELLER_CONTEXT] Unauthorized role: ${userData.role}`);
@@ -224,13 +224,40 @@ export function ResellerProvider({ children }: { children: React.ReactNode }) {
         console.warn(`[RESELLER_CONTEXT] Could not fetch 'retail_shops' document:`, error);
       }
 
+      let profileData: any; // eslint-disable-line @typescript-eslint/no-explicit-any
       if (!profileDoc || !profileDoc.exists()) {
-        console.warn(`[RESELLER_CONTEXT] 'reseller_profiles' document NOT FOUND for UID: ${userId}`);
-        setReseller(null);
-        setLoading(false);
-        return;
+        console.warn(`[RESELLER_CONTEXT] 'reseller_profiles' document NOT FOUND for UID: ${userId}`, 'Auto-creating...');
+        const newProfile = {
+          reseller_id: userData.uid || userId,
+          full_name: userData.first_name ? `${userData.first_name} ${userData.last_name || ''}`.trim() : 'Store Owner',
+          phone: userData.phone_number || '',
+          shop_name: 'My Store',
+          shop_slug: userId.substring(0, 8),
+          store_theme: 'minimal',
+          verified: true,
+          balance: 0,
+          pending_balance: 0,
+          unpicked_balance: 0,
+          total_earnings: 0,
+          usdt_address: '',
+          level: 'VIP-0',
+          credit_score: 100,
+          product_limit: 20
+        };
+        try {
+          await setDoc(doc(db, 'reseller_profiles', userId), newProfile);
+          console.log(`[RESELLER_CONTEXT] Created default reseller_profiles for ${userId}`);
+          profileData = newProfile;
+        } catch (e) {
+          console.error(`[RESELLER_CONTEXT] Failed to auto-create reseller_profiles: `, e);
+          setReseller(null);
+          setLoading(false);
+          return;
+        }
+      } else {
+        profileData = profileDoc.data();
       }
-      const profileData = profileDoc.data();
+
       
       // Auto-verify if 2 minutes have passed
       if (profileData.verified === false && profileData.registration_date) {
@@ -313,8 +340,8 @@ export function ResellerProvider({ children }: { children: React.ReactNode }) {
         memberOfAdminId: profileData.member_of_admin_id,
         level: levelInfo.level,
         productLimit: levelInfo.productLimit,
-        starRating: retailShopData.star_rating || 2.0,
-        creditScore: retailShopData.credit_score || 100,
+        starRating: retailShopData?.star_rating || 2.0,
+        creditScore: retailShopData?.credit_score || 100,
         selectedProductIds,
         usdtAddress: profileData.usdt_address || '',
         bankInfo: profileData.bank_info || { bankName: '', accountName: '', accountNumber: '' },

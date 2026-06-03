@@ -123,7 +123,7 @@ export default function ARSTrackOrdersPage() {
         const data = doc.data();
         const items = data.items || [];
         let statusStr = String(data.status || "Pending");
-        statusStr = statusStr.charAt(0).toUpperCase() + statusStr.slice(1).toLowerCase();
+        statusStr = (statusStr || "").charAt(0).toUpperCase() + (statusStr || "").slice(1).toLowerCase();
         
         return {
           id: doc.id,

@@ -93,7 +93,7 @@ export default function ResellerOrders() {
         const data = doc.data();
         let statusStr = data.status || "Pending";
         // Normalize status string to start with capital letter for UI consistency
-        statusStr = statusStr.charAt(0).toUpperCase() + statusStr.slice(1).toLowerCase();
+        statusStr = (statusStr || "").charAt(0).toUpperCase() + (statusStr || "").slice(1).toLowerCase();
         
         return {
           id: doc.id,

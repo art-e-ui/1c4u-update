@@ -55,7 +55,13 @@ export function useDepositRequests() {
   useEffect(() => {
     const q = query(collection(db, "deposit_requests"));
     const unsubscribe = onSnapshot(q, (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as DepositRequest[];
+      const data = snap.docs.map(doc => {
+        const d = doc.data();
+        let createdAt = d.createdAt || new Date().toISOString();
+        if (d.createdAt?.toDate) createdAt = d.createdAt.toDate().toISOString();
+        else if (d.createdAt?.seconds) createdAt = new Date(d.createdAt.seconds * 1000).toISOString();
+        return { id: doc.id, ...d, createdAt };
+      }) as DepositRequest[];
       const sorted = data.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       queryClient.setQueryData(["deposit-requests"], sorted);
     }, (error) => {
@@ -79,7 +85,13 @@ export function useWithdrawalRequests() {
   useEffect(() => {
     const q = query(collection(db, "withdrawal_requests"));
     const unsubscribe = onSnapshot(q, (snap) => {
-      const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as WithdrawalRequest[];
+      const data = snap.docs.map(doc => {
+        const d = doc.data();
+        let createdAt = d.createdAt || new Date().toISOString();
+        if (d.createdAt?.toDate) createdAt = d.createdAt.toDate().toISOString();
+        else if (d.createdAt?.seconds) createdAt = new Date(d.createdAt.seconds * 1000).toISOString();
+        return { id: doc.id, ...d, createdAt };
+      }) as WithdrawalRequest[];
       const sorted = data.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       queryClient.setQueryData(["withdrawal-requests"], sorted);
     }, (error) => {

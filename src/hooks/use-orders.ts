@@ -57,7 +57,7 @@ export function useOrders() {
           customerEmail,
           total: Number(orderData.total_amount || 0),
           status: status as Order["status"],
-          createdAt: String(orderData.created_at || ''),
+          createdAt: orderData.created_at?.toDate ? orderData.created_at.toDate().toISOString() : orderData.created_at?.seconds ? new Date(orderData.created_at.seconds * 1000).toISOString() : String(orderData.created_at || ''),
           items: itemsCount,
           products: productsCount,
           resellerId: String(resellerId).startsWith('1CR') ? resellerId : `1CR${resellerId}`,
@@ -100,7 +100,7 @@ export function useUpdateOrderStatus() {
       
       const orderData = orderSnap.data();
       const previousStatus = String(orderData.status || "").toLowerCase();
-      const newStatus = status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
+      const newStatus = (status || "").charAt(0).toUpperCase() + (status || "").slice(1).toLowerCase();
 
       // 1. Update order status
       const updateData: Record<string, unknown> = {

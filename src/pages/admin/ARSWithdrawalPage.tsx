@@ -233,7 +233,7 @@ export default function ARSWithdrawalPage() {
               paged.map((req) => (
                 <TableRow key={req.id} className="hover:bg-muted/10 transition-colors">
                   <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                    {format(new Date(req.createdAt), "MMM dd, yyyy HH:mm")}
+                    {req.createdAt ? format(new Date(req.createdAt), "MMM dd, yyyy HH:mm") : "N/A"}
                   </TableCell>
                   <TableCell className="font-mono text-xs text-[#009000]">
                     {req.resellerId}
@@ -367,7 +367,7 @@ export default function ARSWithdrawalPage() {
                 </div>
                 <div className="flex justify-between">
                   <span>Date Requested:</span>
-                  <span>{format(new Date(viewRequest.createdAt), "yyyy-MM-dd HH:mm")}</span>
+                  <span>{viewRequest.createdAt ? format(new Date(viewRequest.createdAt), "yyyy-MM-dd HH:mm") : "N/A"}</span>
                 </div>
               </div>
               

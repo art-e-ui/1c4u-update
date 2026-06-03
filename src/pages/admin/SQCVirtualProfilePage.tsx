@@ -833,7 +833,7 @@ export default function SQCVirtualProfilePage() {
                   >
                     <div className="relative flex-shrink-0">
                       <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                        {r.reseller_name.charAt(0)}
+                        {(r.reseller_name || "U").charAt(0)}
                       </div>
                       {r.is_online && (
                         <Circle className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 fill-emerald-500 text-emerald-500" />
@@ -942,7 +942,7 @@ export default function SQCVirtualProfilePage() {
                 >
                   <div className="relative flex-shrink-0">
                     <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                      {s.reseller_name.charAt(0)}
+                      {(s.reseller_name || "U").charAt(0)}
                     </div>
                     {s.is_online && (
                       <Circle className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 fill-emerald-500 text-emerald-500" />
@@ -997,7 +997,7 @@ export default function SQCVirtualProfilePage() {
                       ←
                     </button>
                     <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-                      {activeSession?.reseller_name.charAt(0) ?? "R"}
+                      {(activeSession?.reseller_name || "R").charAt(0)}
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-foreground">{activeSession?.reseller_name}</p>
