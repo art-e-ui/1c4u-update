@@ -270,17 +270,19 @@ function mapFirestoreToSupabase(docId: string, rawData: any, table: string, user
   } else if (table === "reseller_chat_sessions") {
     mapped = {
       id: docId,
-      reseller_id: data.reseller_id || "",
+      reseller_id: idMap.get(data.reseller_id) || data.reseller_id || "",
       status: data.status || "active",
       last_message_at: data.last_message_at || data.created_at || new Date().toISOString(),
       created_at: data.created_at || new Date().toISOString()
     };
   } else if (table === "reseller_chat_messages") {
     const session = chatSessionsMap.get(data.session_id);
+    const rawSenderId = data.sender_id || (data.sender === "reseller" ? (session?.reseller_id || "") : "admin");
+    const mappedSenderId = idMap.get(rawSenderId) || rawSenderId;
     mapped = {
       id: docId,
       session_id: data.session_id || "",
-      sender_id: data.sender_id || (data.sender === "reseller" ? (session?.reseller_id || "") : "admin"),
+      sender_id: mappedSenderId,
       sender_role: data.sender_role || data.sender || "admin",
       message: data.message || "",
       image_url: data.image_url || null,
@@ -289,7 +291,7 @@ function mapFirestoreToSupabase(docId: string, rawData: any, table: string, user
   } else if (table === "reseller_customer_chat_sessions") {
     mapped = {
       id: docId,
-      reseller_id: data.reseller_id || "",
+      reseller_id: idMap.get(data.reseller_id) || data.reseller_id || "",
       customer_name: data.customer_name || "Customer",
       last_message_at: data.last_message_at || data.created_at || new Date().toISOString(),
       created_at: data.created_at || new Date().toISOString()
@@ -298,7 +300,7 @@ function mapFirestoreToSupabase(docId: string, rawData: any, table: string, user
     mapped = {
       id: docId,
       session_id: data.session_id || "",
-      sender_id: data.sender_id || "",
+      sender_id: idMap.get(data.sender_id) || data.sender_id || "",
       sender_role: data.sender_role || data.sender || "customer",
       message: data.message || "",
       image_url: data.image_url || null,
@@ -307,7 +309,7 @@ function mapFirestoreToSupabase(docId: string, rawData: any, table: string, user
   } else if (table === "reseller_product_selection") {
     mapped = {
       id: docId,
-      reseller_id: data.reseller_id || "",
+      reseller_id: idMap.get(data.reseller_id) || data.reseller_id || "",
       product_id: data.product_id || "",
       created_at: data.created_at || new Date().toISOString()
     };

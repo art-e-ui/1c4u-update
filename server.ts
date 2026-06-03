@@ -739,19 +739,29 @@ async function startServer() {
         }
 
         // 4. Supabase Auth metadata check (ultimate source of truth)
-        const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
-        if (exists && userId && supabaseAdmin && supabaseAdmin.auth && supabaseAdmin.auth.admin && isUUID) {
+        if (exists && supabaseAdmin && supabaseAdmin.auth && supabaseAdmin.auth.admin) {
           try {
-            const { data: { user }, error: authError } = await supabaseAdmin.auth.admin.getUserById(userId);
-            if (!authError && user) {
-              const authReset = user.user_metadata?.system_upgraded_reset === true || user.user_metadata?.system_upgraded_reset === "true";
-              if (authReset) {
-                systemUpgradedReset = true;
-                console.log(`[CHECK_UPGRADE] Found system_upgraded_reset=true in Supabase Auth user metadata for email ${normalizedEmail}`);
+            const { data: suUser } = await supabaseAdmin
+              .from("users")
+              .select("id")
+              .eq("email", normalizedEmail)
+              .maybeSingle();
+
+            const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+            const targetUUID = suUser?.id || (isUUID ? userId : null);
+
+            if (targetUUID) {
+              const { data: { user }, error: authError } = await supabaseAdmin.auth.admin.getUserById(targetUUID);
+              if (!authError && user) {
+                const authReset = user.user_metadata?.system_upgraded_reset === true || user.user_metadata?.system_upgraded_reset === "true";
+                if (authReset) {
+                  systemUpgradedReset = true;
+                  console.log(`[CHECK_UPGRADE] Found system_upgraded_reset=true in Supabase Auth user metadata for email ${normalizedEmail}`);
+                }
               }
             }
           } catch (authErr) {
-            console.warn(`[CHECK_UPGRADE] Failed to fetch auth user metadata for ID ${userId}:`, authErr);
+            console.warn(`[CHECK_UPGRADE] Failed to fetch auth user metadata for email ${normalizedEmail}:`, authErr);
           }
         }
       }

@@ -66,7 +66,7 @@ class CompatAuth {
       this._currentUser = null;
     } else {
       this._currentUser = {
-        uid: supabaseUser.user_metadata?.legacy_id || supabaseUser.id,
+        uid: supabaseUser.id,
         email: supabaseUser.email || null,
         phoneNumber: supabaseUser.phone || null,
         displayName: supabaseUser.user_metadata?.first_name 
@@ -138,7 +138,7 @@ export const signInWithEmailAndPassword = async (auth: any, email: string, psw: 
   }
 
   const cpUser: CompatUser = {
-    uid: data.user.user_metadata?.legacy_id || data.user.id,
+    uid: data.user.id,
     email: data.user.email || null,
     phoneNumber: data.user.phone || null,
     displayName: data.user.user_metadata?.first_name || null,
@@ -180,7 +180,7 @@ export const createUserWithEmailAndPassword = async (auth: any, email: string, p
   }
 
   const cpUser: CompatUser = {
-    uid: data.user.user_metadata?.legacy_id || data.user.id,
+    uid: data.user.id,
     email: data.user.email || null,
     phoneNumber: data.user.phone || null,
     displayName: data.user.user_metadata?.first_name || null,
